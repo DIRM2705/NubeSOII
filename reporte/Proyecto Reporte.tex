@@ -1,0 +1,158 @@
+\documentclass[11pt]{article}
+
+% Preámbulo - Instrucciones de formato
+%\usepackage[spanish, es-tabla, es-nodecimaldot]{babel}
+\usepackage[spanish, es-tabla, es-nodecimaldot, es-noshorthands]{babel}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[a4paper, top=2.5cm, bottom=2.5cm, left=2.5cm, right=2.5cm]{geometry}
+\usepackage{pdfpages}
+\usepackage{tikz}
+\usepackage{float}
+\usepackage{xltabular}
+\usepackage[table]{xcolor}
+\usepackage[hyphens]{url}
+
+\usepackage[backend={biber}, style=apa]{biblatex}
+\usepackage{csquotes}
+
+\addbibresource{referencias.bib}   
+
+\usepackage[hidelinks]{hyperref}
+
+% Aumentar la altura de las filas de las tablas
+\renewcommand{\arraystretch}{1.3}
+
+% Centrar verticalmente las columnas
+\renewcommand{\tabularxcolumn}[1]{m{#1}}
+
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning}
+
+\begin{document}
+\includepdf[pages=-]{Portada_SOII.pdf}
+
+\section{Introducción}
+
+\section{Análisis de requerimientos}
+
+\subsection{Requerimientos funcionales}
+
+\subsection{Requerimientos no funcionales}
+
+\section{Diseño}
+
+La propuesta presenta un sistema distribuido que opera con un servidor orquestador, múltiples servidores distribuidos, cada uno con un demonio encargado de verificar que otros nodos vivan y comenzar un proceso de recuperación en caso de que algún nodo falle. Además, existe otro servicio que emula un \textit{Domain Name System} (DNS) que se encarga de verificar quién es el nodo orquestador y entregar la dirección a los clientes cuando la soliciten.
+
+\subsection{Sistema de archivos}
+
+Cada cliente y cada servidor cuenta con un árbol de cambios que representa la creación de un bloque. Cada árbol sigue un sistema de \textit{Copy-on-Write} (CoW) que registra cada uno de los cambios que ocurre con alguno de los fragmentos de archivo. Cada nodo contiene un encabezado que incluye checksum, permisos, número de bloque y los datos correspondientes a su modificación. 
+
+Esto permite que el servidor solo envíe un trozo del árbol con los últimos cambios al cliente, proponiendo a la vez un sistema de cambios que permite bifurcaciones y uniones de archivos de una manera más ordenada.
+
+En el aspecto de seguridad, un archivo puede ser público o restringido. De ser restringido, los servidores mantienen una \textit{Access list} (ACL) para identificar a los usuarios con permiso de descargar y modificar el archivo. Al agregar un usuario a la access list, se notifica al usuario propietario y al usuario al que se le dio acceso para que ambos estén enterados. 
+
+Para evitar un crecimiento desproporcionado del árbol, se aplicarán políticas que permitan la unificación de cambios y poda cada que la raíz de un bloque, ya no represente más del 30\% del bloque actual.
+
+\subsection{Comunicación}
+
+La comunicación se lleva a cabo en dos partes, cliente-servidor y servidor-servidor. La comunicación entre cliente servidor se realiza siguiendo el flujo en la \textbf{Fig. \ref{fig:cs}}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{0.9\textwidth}{!}{
+\begin{tikzpicture}[
+  font=\small,
+  >=Stealth,
+  terminal/.style={rectangle, rounded corners=8pt, draw, fill=gray!15, minimum height=0.8cm, minimum width=2cm, align=center},
+  proceso/.style={rectangle, draw, rounded corners=2pt, fill=blue!8, text width=3.2cm, minimum height=0.9cm, align=center},
+  decision/.style={diamond, aspect=2.4, draw, fill=yellow!20, inner sep=1pt, align=center},
+  flecha/.style={->, thick},
+  etiqueta/.style={font=\scriptsize, midway, fill=white, inner sep=1pt}
+]
+
+% Inicio común
+\node[terminal] (ini) at (0,0) {Inicio};
+\node[proceso]  (auth) at (0,-1.5) {Autenticación SSH};
+\node[proceso]  (ses)  at (0,-3) {El servidor genera sesión};
+\node[decision] (pet)  at (0,-4.8) {Tipo de\\petición};
+
+% Descarga
+\node[decision] (d1) at (-7.75,-7.5) {¿Tiene árbol\\local?};
+\node[proceso]  (a1) at (-10,-10.3) {Solicitar árbol completo};
+\node[proceso]  (a2) at (-5.5,-10.3) {Solicitar cambios desde su último commit (recibe snapshot)};
+
+% Carga
+\node[decision] (c1) at (0,-7.5) {¿Archivo\\nuevo?};
+\node[proceso]  (b1) at (-2.3,-10.3) {Crear archivo};
+\node[proceso]  (b2) at (2.3,-10.3) {Repartir cambios entre nodos};
+
+% Eliminación
+\node[proceso] (e1) at (8.5,-7.5)  {Enviar petición};
+\node[proceso] (e2) at (8.5,-9.3)  {Liberar espacio};
+\node[proceso] (e3) at (8.5,-11.1) {Esperar respuesta};
+
+% Fin
+\coordinate (union) at (0,-13);
+\node[terminal] (fin) at (0,-14.2) {Fin};
+
+% Flechas principales
+\draw[flecha] (ini) -- (auth);
+\draw[flecha] (auth) -- (ses);
+\draw[flecha] (ses) -- (pet);
+
+% Ramas desde el tipo de petición
+\draw[flecha] (pet.west)  -| (d1.north) node[etiqueta, pos=0.2] {Descarga};
+\draw[flecha] (pet.south) -- (c1.north) node[etiqueta, pos=0.5] {Carga};
+\draw[flecha] (pet.east)  -| (e1.north) node[etiqueta, pos=0.2] {Eliminar};
+
+% Descarga
+\draw[flecha] (d1.south) |- ++(-2.25,-1.0) -- (a1.north) node[etiqueta, pos=0.3] {No};
+\draw[flecha] (d1.south) |- ++(2.25,-1.0) -- (a2.north) node[etiqueta, pos=0.3] {Sí};
+
+% Carga
+\draw[flecha] (c1.south) |- ++(-2.3,-1.0) -- (b1.north) node[etiqueta, pos=0.3] {Sí};
+\draw[flecha] (c1.south) |- ++(2.3,-1.0) -- (b2.north) node[etiqueta, pos=0.3] {No};
+
+% Eliminación
+\draw[flecha] (e1) -- (e2);
+\draw[flecha] (e2) -- (e3);
+
+% Unión al final
+\foreach \n in {a1,a2,b1,b2,e3}{
+  \draw (\n.south) |- (union);
+}
+\draw[flecha] (union) -- (fin);
+
+\end{tikzpicture}
+}
+\caption{Comunicación cliente-servidor}
+\label{fig:cs}
+\end{figure}
+
+Existe un paso previo que solo se ejecuta sí, al intentar llamar al servicio, el servidor no contesta en treinta segundos: solicitar la dirección del orquestador al DNS que solicitará a los servidores activos verificar quién es el nuevo orquestador y enviará la dirección a los clientes para que la actualicen.
+
+La comunicación entre servidores se lleva exclusivamente por grpc y siempre ocurre entre orquestador y suboordinados. El orquestador puede ordenar la inclusión de nuevos nodos en su árbol de registros, la escritura de archivos en alguno de sus discos y el envío de archivos o snapshots a un cliente. 
+
+Es importante notar que cada cliente es encargado de aplicar los cambios de los snapshots que le regresan los servidores y que cada servidor es el encargado de aplicar los cambios a sus bloques ordenados por el orquestador. Es decir, las hojas más profundas del árbol, siempre las gestionará el proceso de la máquina donde se persistirán.
+
+\subsection{Redundancia}
+
+Para asegurar la redundancia, cada cierto tiempo (30 segundos???) los árboles de cambios de los servidores son replicados de manera que siempre existan al menos dos entre los servidores activos. De la gestión de esta replicación y el cumplimiento de la condición se encarga un demonio que se activa cuando un servidor no contesta la petición.
+
+El servidor orquestador monta todo el sistema de archivos como subvolúmenes de su propio árbol, de manera que, si este nodo muere solo necesita reconstruirse la raíz a partir de una tabla de nodos vivos. En cambio, si uno de los nodos suboordinados muere, solo se cambia el direccionamiento en el árbol del nodo orquestador.
+
+De igual manera siempre debe haber al menos tres nodos con la información clave del servidor: i.e. listas de acceso, ubicación de los subvolúmenes junto a sus réplicas y tablas de usuarios.
+
+\section{Implementación}
+
+\section{Pruebas}
+
+\section{Alcance y limitaciones} 
+
+\section{Conclusiones}
+
+\section{Referencias}
+
+%\printbibliography
+
+\end{document}

@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+message UploadRequest
+{
+    string nombre_archivo = 1;
+    int32 tam_archivo = 2;
+    string clave = 3;
+}
+
+message DownloadRequest
+{
+    string nombre_archivo = 1;
+    string clave = 2;
+}
+
+message UploadResponse
+{
+    int32 ack = 1;
+}
+
+message DownloadResponse
+{
+    int32 num_bloques = 1;
+}
+
+service FileService
+{
+    rpc subir_archivo(UploadRequest) returns (UploadResponse);
+
+    rpc descargar_archivo(DownloadRequest) returns (DownloadResponse);
+}
+

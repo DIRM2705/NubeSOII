@@ -9,6 +9,9 @@ wheels/
 # Virtual environments
 .venv
 
+#Variables de entorno
+.env
+
 #Latex files
 reporte/*.pdf
 reporte/*.bbl

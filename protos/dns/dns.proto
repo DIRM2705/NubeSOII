@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+message ServerRequest // Servidor al DNS
+{
+    string srv_ip = 1; // RECORDAR ANOTAR QUE SUPONEMOS IP ESTÁTICAS PARA LOS SERVIDORES
+    string srv_port = 2;
+}
+
+message AckResponse
+{
+    int32 ack = 1;
+}
+
+message KnownServicesRequest
+{
+    bool get_first = 1;
+}
+
+message KnownServicesResponse
+{
+    repeated string services = 1;
+}
+
+service DomainNameService
+{
+    rpc register(ServerRequest) returns (AckResponse);
+    
+    rpc register_main_srv(ServerRequest) returns (AckResponse);
+
+    rpc delete_srv(ServerRequest) returns (AckResponse);
+
+    rpc get_known_services(KnownServicesRequest) returns (KnownServicesResponse);
+}

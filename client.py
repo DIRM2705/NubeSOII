@@ -1,7 +1,7 @@
 from pathlib import Path
 import grpc
-from protos.fileservice_pb2_grpc import FileServiceStub
-from protos.fileservice_pb2 import UploadRequest, DownloadRequest
+from protos.middleware.fileservice_pb2_grpc import FileServiceStub
+from protos.middleware.fileservice_pb2 import UploadRequest, DownloadRequest
 import paramiko
 from io import BytesIO
 from dotenv import load_dotenv

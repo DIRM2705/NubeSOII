@@ -37,7 +37,7 @@ sftp = paramiko.SFTPClient.from_transport(transport)
 def upload(archivo : Path, dest : str):
     tam_archivo, bloques = particionar_archivo(archivo, 1024*1024)
     
-    with grpc.insecure_channel(HOST + ":50051") as channel:
+    with grpc.insecure_channel(f"{HOST}:{port}") as channel:
         stub = FileServiceStub(channel)
         resp = stub.subir_archivo(UploadRequest(nombre_archivo = archivo.name, tam_archivo = tam_archivo, clave ="clave"))
         

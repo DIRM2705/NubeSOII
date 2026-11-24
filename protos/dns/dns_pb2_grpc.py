@@ -3,7 +3,7 @@
 import grpc
 import warnings
 
-import dns_pb2 as dns__pb2
+from dns import dns_pb2 as dns_dot_dns__pb2
 
 GRPC_GENERATED_VERSION = '1.85.3'
 GRPC_VERSION = grpc.__version__
@@ -18,7 +18,7 @@ except ImportError:
 if _version_not_supported:
     raise RuntimeError(
         f'The grpc package installed is at version {GRPC_VERSION},'
-        + ' but the generated code in dns_pb2_grpc.py depends on'
+        + ' but the generated code in dns/dns_pb2_grpc.py depends on'
         + f' grpcio>={GRPC_GENERATED_VERSION}.'
         + f' Please upgrade your grpc module to grpcio>={GRPC_GENERATED_VERSION}'
         + f' or downgrade your generated code using grpcio-tools<={GRPC_VERSION}.'
@@ -36,23 +36,23 @@ class DomainNameServiceStub:
         """
         self.register = channel.unary_unary(
                 '/DomainNameService/register',
-                request_serializer=dns__pb2.ServerRequest.SerializeToString,
-                response_deserializer=dns__pb2.AckResponse.FromString,
+                request_serializer=dns_dot_dns__pb2.ServerRequest.SerializeToString,
+                response_deserializer=dns_dot_dns__pb2.IpResponse.FromString,
                 _registered_method=True)
         self.register_main_srv = channel.unary_unary(
                 '/DomainNameService/register_main_srv',
-                request_serializer=dns__pb2.ServerRequest.SerializeToString,
-                response_deserializer=dns__pb2.AckResponse.FromString,
+                request_serializer=dns_dot_dns__pb2.ServerRequest.SerializeToString,
+                response_deserializer=dns_dot_dns__pb2.AckResponse.FromString,
                 _registered_method=True)
         self.delete_srv = channel.unary_unary(
                 '/DomainNameService/delete_srv',
-                request_serializer=dns__pb2.ServerRequest.SerializeToString,
-                response_deserializer=dns__pb2.AckResponse.FromString,
+                request_serializer=dns_dot_dns__pb2.ServerRequest.SerializeToString,
+                response_deserializer=dns_dot_dns__pb2.AckResponse.FromString,
                 _registered_method=True)
         self.get_known_services = channel.unary_unary(
                 '/DomainNameService/get_known_services',
-                request_serializer=dns__pb2.KnownServicesRequest.SerializeToString,
-                response_deserializer=dns__pb2.KnownServicesResponse.FromString,
+                request_serializer=dns_dot_dns__pb2.KnownServicesRequest.SerializeToString,
+                response_deserializer=dns_dot_dns__pb2.KnownServicesResponse.FromString,
                 _registered_method=True)
 
 
@@ -88,23 +88,23 @@ def add_DomainNameServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'register': grpc.unary_unary_rpc_method_handler(
                     servicer.register,
-                    request_deserializer=dns__pb2.ServerRequest.FromString,
-                    response_serializer=dns__pb2.AckResponse.SerializeToString,
+                    request_deserializer=dns_dot_dns__pb2.ServerRequest.FromString,
+                    response_serializer=dns_dot_dns__pb2.IpResponse.SerializeToString,
             ),
             'register_main_srv': grpc.unary_unary_rpc_method_handler(
                     servicer.register_main_srv,
-                    request_deserializer=dns__pb2.ServerRequest.FromString,
-                    response_serializer=dns__pb2.AckResponse.SerializeToString,
+                    request_deserializer=dns_dot_dns__pb2.ServerRequest.FromString,
+                    response_serializer=dns_dot_dns__pb2.AckResponse.SerializeToString,
             ),
             'delete_srv': grpc.unary_unary_rpc_method_handler(
                     servicer.delete_srv,
-                    request_deserializer=dns__pb2.ServerRequest.FromString,
-                    response_serializer=dns__pb2.AckResponse.SerializeToString,
+                    request_deserializer=dns_dot_dns__pb2.ServerRequest.FromString,
+                    response_serializer=dns_dot_dns__pb2.AckResponse.SerializeToString,
             ),
             'get_known_services': grpc.unary_unary_rpc_method_handler(
                     servicer.get_known_services,
-                    request_deserializer=dns__pb2.KnownServicesRequest.FromString,
-                    response_serializer=dns__pb2.KnownServicesResponse.SerializeToString,
+                    request_deserializer=dns_dot_dns__pb2.KnownServicesRequest.FromString,
+                    response_serializer=dns_dot_dns__pb2.KnownServicesResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -132,8 +132,8 @@ class DomainNameService:
             request,
             target,
             '/DomainNameService/register',
-            dns__pb2.ServerRequest.SerializeToString,
-            dns__pb2.AckResponse.FromString,
+            dns_dot_dns__pb2.ServerRequest.SerializeToString,
+            dns_dot_dns__pb2.IpResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -159,8 +159,8 @@ class DomainNameService:
             request,
             target,
             '/DomainNameService/register_main_srv',
-            dns__pb2.ServerRequest.SerializeToString,
-            dns__pb2.AckResponse.FromString,
+            dns_dot_dns__pb2.ServerRequest.SerializeToString,
+            dns_dot_dns__pb2.AckResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -186,8 +186,8 @@ class DomainNameService:
             request,
             target,
             '/DomainNameService/delete_srv',
-            dns__pb2.ServerRequest.SerializeToString,
-            dns__pb2.AckResponse.FromString,
+            dns_dot_dns__pb2.ServerRequest.SerializeToString,
+            dns_dot_dns__pb2.AckResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -213,8 +213,8 @@ class DomainNameService:
             request,
             target,
             '/DomainNameService/get_known_services',
-            dns__pb2.KnownServicesRequest.SerializeToString,
-            dns__pb2.KnownServicesResponse.FromString,
+            dns_dot_dns__pb2.KnownServicesRequest.SerializeToString,
+            dns_dot_dns__pb2.KnownServicesResponse.FromString,
             options,
             channel_credentials,
             insecure,

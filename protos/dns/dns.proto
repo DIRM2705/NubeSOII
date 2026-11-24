@@ -11,6 +11,12 @@ message AckResponse
     int32 ack = 1;
 }
 
+message IpResponse
+{
+    string ip = 1;
+    int32 ack = 2;
+}
+
 message KnownServicesRequest
 {
     bool get_first = 1;
@@ -23,7 +29,7 @@ message KnownServicesResponse
 
 service DomainNameService
 {
-    rpc register(ServerRequest) returns (AckResponse);
+    rpc register(ServerRequest) returns (IpResponse);
     
     rpc register_main_srv(ServerRequest) returns (AckResponse);
 

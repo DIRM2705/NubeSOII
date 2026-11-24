@@ -7,7 +7,9 @@ import os
 import socket
 from dotenv import load_dotenv
 from threading import Thread
+import time
 import configparser
+from google.protobuf.empty_pb2 import Empty
 
 middle_ip = ""
 
@@ -15,16 +17,21 @@ middle_ip = ""
 class Notifier(NotifyMainServServicer):
     def notify(self, request, context):
         global middle_ip
-        middle_ip = request.ip
+        middle_ip = request.middle_ip
         print(f"Se actualizó la ip del middleware: {middle_ip}")
         
-
+        return Empty()
+        
 def handle_notifications(ip, port):
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=1))
     servicer = Notifier()
     add_NotifyMainServServicer_to_server(servicer, server)
     server.add_insecure_port(f"{ip}:{port}")
     server.start()
+    
+    print(f"Esperando notificaciones en {ip}:{port}")
+
+    server.wait_for_termination()
     
 def startup():
     with grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.get("DNS_PORT")}") as channel:
@@ -40,13 +47,13 @@ def startup():
             return
         
         if not resp.ip or resp.ip == "":
-            print("No hay middleware registrado, esperando...")
-            return 
-        
-        global middle_ip
-        middle_ip = resp.ip
-        
+            print("No hay middleware registrado, esperando...") 
+        else:
+            global middle_ip
+            middle_ip = resp.ip
+            
         handle_notifications(ip_local, puerto_local)
+    
 if __name__ == "__main__":
     load_dotenv()
     startup()

@@ -63,6 +63,8 @@ def serve(ip : str, port : int, workers: int):
             return
         
         StorageDaemon().run() #Invoca al demonio 😈
+        
+    
     try:
         while True:
             time.sleep(0.5)

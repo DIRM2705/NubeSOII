@@ -1,0 +1,14 @@
+syntax = "proto3";
+
+import "google/protobuf/empty.proto";
+
+message Notification
+{
+    string middle_ip = 1;
+}
+
+
+service NotifyMainServ
+{
+    rpc notify(Notification) returns (google.protobuf.Empty);
+}

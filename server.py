@@ -1,10 +1,31 @@
 from protos.dns.dns_pb2_grpc import DomainNameServiceStub
-from protos.dns.dns_pb2 import ServerRequest, KnownServicesRequest
+from protos.dns.dns_pb2 import ServerRequest
+from protos.server.server_pb2_grpc import NotifyMainServServicer, add_NotifyMainServServicer_to_server
+from concurrent import futures
 import grpc
 import os
 import socket
 from dotenv import load_dotenv
+from threading import Thread
+import configparser
 
+middle_ip = ""
+
+
+class Notifier(NotifyMainServServicer):
+    def notify(self, request, context):
+        global middle_ip
+        middle_ip = request.ip
+        print(f"Se actualizó la ip del middleware: {middle_ip}")
+        
+
+def handle_notifications(ip, port):
+    server = grpc.server(futures.ThreadPoolExecutor(max_workers=1))
+    servicer = Notifier()
+    add_NotifyMainServServicer_to_server(servicer, server)
+    server.add_insecure_port(f"{ip}:{port}")
+    server.start()
+    
 def startup():
     with grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.get("DNS_PORT")}") as channel:
         stub = DomainNameServiceStub(channel)
@@ -21,6 +42,11 @@ def startup():
         if not resp.ip or resp.ip == "":
             print("No hay middleware registrado, esperando...")
             return 
+        
+        global middle_ip
+        middle_ip = resp.ip
+        
+        handle_notifications(ip_local, puerto_local)
 if __name__ == "__main__":
     load_dotenv()
     startup()

@@ -46,11 +46,11 @@ def serve(ip : str, port : int, workers: int):
     server.start() 
     
     try:
-        while True:
-            time.sleep(0.5)
+        server.wait_for_termination()
     except KeyboardInterrupt:
-        print("\nServidor interrumpido por teclado")
-        server.stop(1)   
+        print("\nInterrupción desde teclado. Iniciando graceful shutdown...")
+        server.stop(5)
+        print("DNS detenido.")   
 
 if __name__ == "__main__":
     load_dotenv()

@@ -2,6 +2,8 @@ from protos.middleware.fileservice_pb2_grpc import FileServiceServicer, add_File
 from protos.middleware.fileservice_pb2 import UploadResponse, DownloadResponse
 from protos.dns.dns_pb2 import ServerRequest, KnownServicesRequest
 from protos.dns.dns_pb2_grpc import DomainNameServiceStub
+from protos.server.server_pb2_grpc import NotifyMainServStub
+from protos.server.server_pb2 import Notification
 from math import ceil
 from concurrent import futures
 import grpc
@@ -14,6 +16,7 @@ archivos = {}
 
 BLOCK_SIZE = 1024*1024
 known_servs = []
+known_servs_lock = Lock()
 
 class FileService(FileServiceServicer):
     def subir_archivo(self, request, context):
@@ -33,44 +36,61 @@ class FileService(FileServiceServicer):
         return DownloadResponse(num_bloques = archivos.get(filename, -1))
     
 class StorageDaemon(Thread):
-    
-    def __init__(self):
-        super().__init__(daemon=True)
-        
-    def run(self):
-        global known_servs
-        with grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.get("DNS_PORT")}") as channel:
-            while True:
-                stub = DomainNameServiceStub(channel)
-                resp = stub.get_known_services(KnownServicesRequest(get_first = False))
-                known_servs = resp.services
-                time.sleep(1)       
+	
+	def __init__(self):
+		super().__init__(daemon=True)
+		
+	def run(self):
+		global known_servs
+		arrival = True
+		with grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.get("DNS_PORT")}") as channel:
+			while True:
+				stub = DomainNameServiceStub(channel)
+				resp = stub.get_known_services(KnownServicesRequest(get_first = False))
+				with known_servs_lock:
+					known_servs = resp.services
+				
+				if arrival:
+					print(known_servs)
+					notifyArrival()
+					arrival = False
+				time.sleep(1)
+				
+def notifyArrival():
+	with known_servs_lock:
+		for server_addr in known_servs:
+			with grpc.insecure_channel(server_addr) as channel:
+				stub = NotifyMainServStub(channel)
+				stub.notify(Notification(middle_ip = os.environ.get("HOST_NAME")))
+			    
         
 def serve(ip : str, port : int, workers: int):
-    server = grpc.server(futures.ThreadPoolExecutor(max_workers=workers))
-    servicer = FileService()
-    add_FileServiceServicer_to_server(servicer, server)
+	server = grpc.server(futures.ThreadPoolExecutor(max_workers=workers))
+	servicer = FileService()
+	add_FileServiceServicer_to_server(servicer, server)
 	
-    server.add_insecure_port(f"{ip}:{port}")
-    server.start() 
-
-    with grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.get("DNS_PORT")}") as channel:
-        stub = DomainNameServiceStub(channel)
-        resp = stub.register_main_srv(ServerRequest(srv_ip = os.environ.get("HOST_NAME"), srv_port = os.environ.get("HOST_PORT")))
-        
-        if resp.ack != 1:
-            print("Error al registrar el middleware en el DNS")
-            return
-        
-        StorageDaemon().run() #Invoca al demonio 😈
-        
-    
-    try:
-        while True:
-            time.sleep(0.5)
-    except KeyboardInterrupt:
-        print("\nServidor interrumpido por teclado")
-        server.stop(1)   
+	server.add_insecure_port(f"{ip}:{port}")
+	server.start() 
+	
+	with grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.get("DNS_PORT")}") as channel:
+		stub = DomainNameServiceStub(channel)
+		resp = stub.register_main_srv(ServerRequest(srv_ip = os.environ.get("HOST_NAME"), srv_port = os.environ.get("HOST_PORT")))
+		
+		if resp.ack != 1:
+			print("Error al registrar el middleware en el DNS")
+			return
+			
+	StorageDaemon().start() #Invoca al demonio 😈
+	print("-"*50)
+	print("Servicio de Middleware activo")
+	print("-"*50)
+	
+	try:
+		server.wait_for_termination()
+	except KeyboardInterrupt:
+		print("\nInterrupción desde teclado. Iniciando graceful shutdown...")
+		server.stop(5)
+		print("Middleware detenido.")
 
 if __name__ == "__main__":
 	load_dotenv()

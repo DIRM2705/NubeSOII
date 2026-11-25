@@ -31,31 +31,35 @@ def handle_notifications(ip, port):
     
     print(f"Esperando notificaciones en {ip}:{port}")
 
-    server.wait_for_termination()
+    return server
     
 def startup():
-    with grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.get("DNS_PORT")}") as channel:
-        stub = DomainNameServiceStub(channel)
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("8.8.8.8", 0))
-            ip_local, puerto_local = s.getsockname()
-            
-        resp = stub.register(ServerRequest(srv_ip = str(ip_local), srv_port = str(puerto_local)))
-        
-        if resp.ack != 1:
-            print(f"Error de registro {resp.ack}")
-            return
-        
-        if not resp.ip or resp.ip == "":
-            print("No hay middleware registrado, esperando...") 
-        else:
-            global middle_ip
-            middle_ip = resp.ip
-            
-        handle_notifications(ip_local, puerto_local)
+	with grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.get("DNS_PORT")}") as channel:
+		stub = DomainNameServiceStub(channel)
+		with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+			s.connect(("8.8.8.8", 0)) # Asignar un puerto libre automaticamente
+			ip_local, puerto_local = s.getsockname()
+		
+		resp = stub.register(ServerRequest(srv_ip = str(ip_local), srv_port = str(puerto_local)))
+		
+		if resp.ack != 1:
+			print(f"Error de registro {resp.ack}")
+			return
+			
+		if not resp.ip.strip():
+			print("No hay middleware registrado, esperando...") 
+		else:
+			global middle_ip
+			middle_ip = resp.ip
+			
+		srv_notifier = handle_notifications(ip_local, puerto_local)
+		try:
+			srv_notifier.wait_for_termination()
+		except KeyboardInterrupt:
+			print("\nInterrupción desde teclado. Iniciando graceful shutdown...")
+			srv_notifier.stop(5)
+			print("Servidor detenido.")
     
 if __name__ == "__main__":
     load_dotenv()
     startup()
-    while True:
-        pass

@@ -22,18 +22,19 @@ _runtime_version.ValidateProtobufRuntimeVersion(
 _sym_db = _symbol_database.Default()
 
 
-from google.protobuf import empty_pb2 as google_dot_protobuf_dot_empty__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x13server/server.proto\x1a\x1bgoogle/protobuf/empty.proto\"!\n\x0cNotification\x12\x11\n\tmiddle_ip\x18\x01 \x01(\t2A\n\x0eNotifyMainServ\x12/\n\x06notify\x12\r.Notification\x1a\x16.google.protobuf.Emptyb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x13server/server.proto\"!\n\x0cNotification\x12\x11\n\tmiddle_ip\x18\x01 \x01(\t\"\"\n\x0cInfoResponse\x12\x12\n\nnum_blocks\x18\x01 \x01(\x05\x32\x38\n\x0eNotifyMainServ\x12&\n\x06notify\x12\r.Notification\x1a\r.InfoResponseb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'server.server_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
-  _globals['_NOTIFICATION']._serialized_start=52
-  _globals['_NOTIFICATION']._serialized_end=85
-  _globals['_NOTIFYMAINSERV']._serialized_start=87
-  _globals['_NOTIFYMAINSERV']._serialized_end=152
+  _globals['_NOTIFICATION']._serialized_start=23
+  _globals['_NOTIFICATION']._serialized_end=56
+  _globals['_INFORESPONSE']._serialized_start=58
+  _globals['_INFORESPONSE']._serialized_end=92
+  _globals['_NOTIFYMAINSERV']._serialized_start=94
+  _globals['_NOTIFYMAINSERV']._serialized_end=150
 # @@protoc_insertion_point(module_scope)

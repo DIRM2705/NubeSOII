@@ -15,7 +15,7 @@ from dotenv import load_dotenv
 archivos = {}
 
 BLOCK_SIZE = 1024*1024
-known_servs = []
+known_servs = {}
 known_servs_lock = Lock()
 
 class FileService(FileServiceServicer):
@@ -48,7 +48,8 @@ class StorageDaemon(Thread):
 				stub = DomainNameServiceStub(channel)
 				resp = stub.get_known_services(KnownServicesRequest(get_first = False))
 				with known_servs_lock:
-					known_servs = resp.services
+					for service in resp.services:
+						known_servs[service] = 0
 				
 				if arrival:
 					print(known_servs)
@@ -61,7 +62,10 @@ def notifyArrival():
 		for server_addr in known_servs:
 			with grpc.insecure_channel(server_addr) as channel:
 				stub = NotifyMainServStub(channel)
-				stub.notify(Notification(middle_ip = os.environ.get("HOST_NAME")))
+				resp = stub.notify(Notification(middle_ip = os.environ.get("HOST_NAME")))
+				known_servs[server_addr] = resp.num_blocks
+    
+    
 			    
         
 def serve(ip : str, port : int, workers: int):
@@ -90,6 +94,7 @@ def serve(ip : str, port : int, workers: int):
 	except KeyboardInterrupt:
 		print("\nInterrupción desde teclado. Iniciando graceful shutdown...")
 		server.stop(5)
+	finally:
 		print("Middleware detenido.")
 
 if __name__ == "__main__":

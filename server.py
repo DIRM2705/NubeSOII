@@ -1,5 +1,5 @@
 from protos.dns.dns_pb2_grpc import DomainNameServiceStub
-from protos.dns.dns_pb2 import ServerRequest
+from protos.dns.dns_pb2 import ServerRequest, InfoResponse
 from protos.server.server_pb2_grpc import NotifyMainServServicer, add_NotifyMainServServicer_to_server
 from concurrent import futures
 import grpc
@@ -12,6 +12,7 @@ import configparser
 from google.protobuf.empty_pb2 import Empty
 
 middle_ip = ""
+blocks = 10
 
 
 class Notifier(NotifyMainServServicer):
@@ -20,7 +21,7 @@ class Notifier(NotifyMainServServicer):
         middle_ip = request.middle_ip
         print(f"Se actualizó la ip del middleware: {middle_ip}")
         
-        return Empty()
+        return InfoResponse(num_blocks = blocks)
         
 def handle_notifications(ip, port):
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=1))

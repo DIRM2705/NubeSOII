@@ -3,7 +3,7 @@
 import grpc
 import warnings
 
-from server import server_pb2 as server_dot_server__pb2
+from . import server_pb2 as server_pb2
 
 GRPC_GENERATED_VERSION = '1.85.3'
 GRPC_VERSION = grpc.__version__
@@ -36,8 +36,8 @@ class NotifyMainServStub:
         """
         self.notify = channel.unary_unary(
                 '/NotifyMainServ/notify',
-                request_serializer=server_dot_server__pb2.Notification.SerializeToString,
-                response_deserializer=server_dot_server__pb2.InfoResponse.FromString,
+                request_serializer=server_pb2.Notification.SerializeToString,
+                response_deserializer=server_pb2.InfoResponse.FromString,
                 _registered_method=True)
 
 
@@ -55,8 +55,8 @@ def add_NotifyMainServServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'notify': grpc.unary_unary_rpc_method_handler(
                     servicer.notify,
-                    request_deserializer=server_dot_server__pb2.Notification.FromString,
-                    response_serializer=server_dot_server__pb2.InfoResponse.SerializeToString,
+                    request_deserializer=server_pb2.Notification.FromString,
+                    response_serializer=server_pb2.InfoResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -84,8 +84,8 @@ class NotifyMainServ:
             request,
             target,
             '/NotifyMainServ/notify',
-            server_dot_server__pb2.Notification.SerializeToString,
-            server_dot_server__pb2.InfoResponse.FromString,
+            server_pb2.Notification.SerializeToString,
+            server_pb2.InfoResponse.FromString,
             options,
             channel_credentials,
             insecure,

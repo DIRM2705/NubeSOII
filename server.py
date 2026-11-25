@@ -1,6 +1,7 @@
 from protos.dns.dns_pb2_grpc import DomainNameServiceStub
-from protos.dns.dns_pb2 import ServerRequest, InfoResponse
+from protos.dns.dns_pb2 import ServerRequest
 from protos.server.server_pb2_grpc import NotifyMainServServicer, add_NotifyMainServServicer_to_server
+from protos.server.server_pb2 import InfoResponse
 from concurrent import futures
 import grpc
 import os

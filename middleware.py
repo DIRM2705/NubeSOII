@@ -29,7 +29,7 @@ class FileService(FileServiceServicer):
 		
 		needed_blocks = ceil(file_size / BLOCK_SIZE)
 		dist_nodes = []
-		if total_free_blocks - blocks >= 0: #Verificar tamaño del archivo y clave registrada
+		if total_free_blocks - needed_blocks >= 0: #Verificar tamaño del archivo y clave registrada
 			global heap_block
 			# Seleccion de nodos por Worst-Fit
 			with known_servs_lock:
@@ -44,7 +44,7 @@ class FileService(FileServiceServicer):
 					if free_blocks > file_block_used:
 						free_blocks -= file_block_used
 						used_blocks += file_block_used
-						heappush_max(heap_block, (free_blocks, used_blocks, server_addr))
+						heappush_max(heap_block, (free_blocks, used_blocks, svr_addr))
 						
 			return UploadResponse(ack=1, nodes=dist_nodes)  
 		return  UploadResponse(ack=-1, nodes=[])

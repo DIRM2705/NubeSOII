@@ -15,7 +15,6 @@ from google.protobuf.empty_pb2 import Empty
 middle_ip = ""
 blocks = 10
 
-
 class Notifier(NotifyMainServServicer):
     def notify(self, request, context):
         global middle_ip

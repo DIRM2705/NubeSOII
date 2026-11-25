@@ -1,3 +1,5 @@
+# El arreglo 'ip_srvs' para cada archivo se actualiza bajo demanda
+
 from protos.middleware.fileservice_pb2_grpc import FileServiceServicer, add_FileServiceServicer_to_server
 from protos.middleware.fileservice_pb2 import UploadResponse, DownloadResponse, NodeData
 from protos.dns.dns_pb2 import ServerRequest, KnownServicesRequest
@@ -12,14 +14,27 @@ import os
 from threading import Thread, Lock
 from dotenv import load_dotenv
 from heapq import heappush_max, heappop_max
+from enum import Enum
 
-archivos = {}
+CLEAN_FILE = 0
+DIRTY_FILE = 1
+
+File_table = {} # {filename: [total_blocks_file, dirty_bit, [ip_srvs]]} -> Debe ser persistida en memoria
 
 BLOCK_SIZE = 1024*1024
-known_servs = set()
+known_servs = set() # cadanas con estructura ip:puerto
 known_servs_lock = Lock()
+
 total_free_blocks = 0 # No olvidar decrementar
-heap_block = []
+heap_block = [] # (bloques_libres, bloques_ocupados, "ip:puerto")
+		
+class UploadCodes(Enum):
+	# success
+	_PRESENT_FILE = 1
+	_ABSENT_FILE = 0
+	# fail
+	_OUT_STORAGE = -1
+	_IN_USE = -2
 
 class FileService(FileServiceServicer):
 	def subir_archivo(self, request, context):
@@ -27,33 +42,52 @@ class FileService(FileServiceServicer):
 		file_size = request.tam_archivo
 		clave = request.clave
 		
+		exist = UploadCodes._ABSENT_FILE
 		needed_blocks = ceil(file_size / BLOCK_SIZE)
 		dist_nodes = []
-		if total_free_blocks - needed_blocks >= 0: #Verificar tamaño del archivo y clave registrada
-			global heap_block
-			# Seleccion de nodos por Worst-Fit
-			with known_servs_lock:
+		with known_servs_lock:
+			file_status = File_table.get(filename, [0,0, []]) # TODO
+			if file_status[1] == DIRTY_FILE:
+				return UploadResponse(ack=UploadCodes._IN_USE, nodes=[])
+			
+			if file_status[0] != 0:
+				if needed_blocks < file_status[0]:
+					pass # Hacer broadcast a todos los servidores para eliminar bloques que ya no se necesitan
+				
+				exist = UploadCodes._PRESENT_FILE
+				File_table[filename][1] = DIRTY_FILE
+				# Ver que nodos tienen los bloques
+				
+			elif total_free_blocks - needed_blocks >= 0: #Verificar tamaño del archivo y clave registrada
+				total_free_blocks -= needed_blocks
+				File_table[filename] = [needed_blocks, DIRTY_FILE, []]
+				global heap_block
+				# Seleccion de nodos por Worst-Fit
 				while needed_blocks != 0:
 					free_blocks, used_blocks, srv_addr = heappop_max(heap_block)
 					file_block_used = min(needed_blocks, free_blocks)
 					
 					dist_nodes.append(NodeData(srv_addr=srv_addr, nblocks_to_use=file_block_used))
+					File_table[filename][2].append(srv_addr)
 					
 					needed_blocks -= file_block_used
 					
 					if free_blocks > file_block_used:
 						free_blocks -= file_block_used
 						used_blocks += file_block_used
-						heappush_max(heap_block, (free_blocks, used_blocks, svr_addr))
-						
-			return UploadResponse(ack=1, nodes=dist_nodes)  
-		return  UploadResponse(ack=-1, nodes=[])
+						heappush_max(heap_block, (free_blocks, used_blocks, srv_addr))
+			return UploadResponse(ack=exist, nodes=dist_nodes)  
+				
+		return  UploadResponse(ack=UploadCodes._OUT_STORAGE, nodes=[])
+		
+	
 
 	def descargar_archivo(self, request, context):
 		filename = request.nombre_archivo
 		clave = request.clave
 		
-		return DownloadResponse(num_bloques = archivos.get(filename, -1))
+		file_status = File_table.get(filename, None)
+		return DownloadResponse(num_bloques = file_status[0] if file_status else -1) # TODO
 
 class StorageDaemon(Thread):
 	

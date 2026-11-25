@@ -15,7 +15,14 @@ message DownloadRequest
 
 message UploadResponse
 {
-    int32 ack = 1;
+    repeated NodeData nodes = 1;
+    int32 ack = 2;
+}
+
+message NodeData
+{
+    string srv_addr = 1;
+    int32 nblocks_to_use = 2;
 }
 
 message DownloadResponse

@@ -1,5 +1,5 @@
 from protos.middleware.fileservice_pb2_grpc import FileServiceServicer, add_FileServiceServicer_to_server
-from protos.middleware.fileservice_pb2 import UploadResponse, DownloadResponse
+from protos.middleware.fileservice_pb2 import UploadResponse, DownloadResponse, NodeData
 from protos.dns.dns_pb2 import ServerRequest, KnownServicesRequest
 from protos.dns.dns_pb2_grpc import DomainNameServiceStub
 from protos.server.server_pb2_grpc import NotifyMainServStub
@@ -11,30 +11,50 @@ import time
 import os
 from threading import Thread, Lock
 from dotenv import load_dotenv
+from heapq import heappush_max, heappop_max
 
 archivos = {}
 
 BLOCK_SIZE = 1024*1024
-known_servs = {}
+known_servs = set()
 known_servs_lock = Lock()
+total_free_blocks = 0 # No olvidar decrementar
+heap_block = []
 
 class FileService(FileServiceServicer):
-    def subir_archivo(self, request, context):
-        filename = request.nombre_archivo
-        file_size = request.tam_archivo
-        clave = request.clave
-        
-        archivos[filename] = ceil(file_size / BLOCK_SIZE)
-        
-        if True: #Verificar tamaño del archivo y clave registrada
-            return UploadResponse(ack = 1)       
-        
-    def descargar_archivo(self, request, context):
-        filename = request.nombre_archivo
-        clave = request.clave
-        
-        return DownloadResponse(num_bloques = archivos.get(filename, -1))
-    
+	def subir_archivo(self, request, context):
+		filename = request.nombre_archivo
+		file_size = request.tam_archivo
+		clave = request.clave
+		
+		needed_blocks = ceil(file_size / BLOCK_SIZE)
+		dist_nodes = []
+		if total_free_blocks - blocks >= 0: #Verificar tamaño del archivo y clave registrada
+			global heap_block
+			# Seleccion de nodos por Worst-Fit
+			with known_servs_lock:
+				while needed_blocks != 0:
+					free_blocks, used_blocks, srv_addr = heappop_max(heap_block)
+					file_block_used = min(needed_blocks, free_blocks)
+					
+					dist_nodes.append(NodeData(srv_addr=srv_addr, nblocks_to_use=file_block_used))
+					
+					needed_blocks -= file_block_used
+					
+					if free_blocks > file_block_used:
+						free_blocks -= file_block_used
+						used_blocks += file_block_used
+						heappush_max(heap_block, (free_blocks, used_blocks, server_addr))
+						
+			return UploadResponse(ack=1, nodes=dist_nodes)  
+		return  UploadResponse(ack=-1, nodes=[])
+
+	def descargar_archivo(self, request, context):
+		filename = request.nombre_archivo
+		clave = request.clave
+		
+		return DownloadResponse(num_bloques = archivos.get(filename, -1))
+
 class StorageDaemon(Thread):
 	
 	def __init__(self):
@@ -48,26 +68,26 @@ class StorageDaemon(Thread):
 				stub = DomainNameServiceStub(channel)
 				resp = stub.get_known_services(KnownServicesRequest(get_first = False))
 				with known_servs_lock:
-					for service in resp.services:
-						known_servs[service] = 0
+					for service_addr in resp.services:
+						known_servs.add(service_addr)
 				
 				if arrival:
-					print(known_servs)
 					notifyArrival()
+					print(known_servs)
 					arrival = False
 				time.sleep(1)
 				
 def notifyArrival():
+	global total_free_blocks
 	with known_servs_lock:
 		for server_addr in known_servs:
 			with grpc.insecure_channel(server_addr) as channel:
 				stub = NotifyMainServStub(channel)
 				resp = stub.notify(Notification(middle_ip = os.environ.get("HOST_NAME")))
-				known_servs[server_addr] = resp.num_blocks
-    
-    
-			    
-        
+				heappush_max(heap_block, (resp.free_blocks, resp.used_blocks, server_addr))
+				total_free_blocks += resp.free_blocks
+		
+
 def serve(ip : str, port : int, workers: int):
 	server = grpc.server(futures.ThreadPoolExecutor(max_workers=workers))
 	servicer = FileService()

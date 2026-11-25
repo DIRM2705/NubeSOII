@@ -3,7 +3,8 @@
 import grpc
 import warnings
 
-from . import fileservice_pb2 as fileservice_pb2
+from . import fileservice_pb2 as middleware_pb2
+
 GRPC_GENERATED_VERSION = '1.85.3'
 GRPC_VERSION = grpc.__version__
 _version_not_supported = False
@@ -17,7 +18,7 @@ except ImportError:
 if _version_not_supported:
     raise RuntimeError(
         f'The grpc package installed is at version {GRPC_VERSION},'
-        + ' but the generated code in fileservice_pb2_grpc.py depends on'
+        + ' but the generated code in middleware/fileservice_pb2_grpc.py depends on'
         + f' grpcio>={GRPC_GENERATED_VERSION}.'
         + f' Please upgrade your grpc module to grpcio>={GRPC_GENERATED_VERSION}'
         + f' or downgrade your generated code using grpcio-tools<={GRPC_VERSION}.'
@@ -35,13 +36,13 @@ class FileServiceStub:
         """
         self.subir_archivo = channel.unary_unary(
                 '/FileService/subir_archivo',
-                request_serializer=fileservice_pb2.UploadRequest.SerializeToString,
-                response_deserializer=fileservice_pb2.UploadResponse.FromString,
+                request_serializer=middleware_pb2.UploadRequest.SerializeToString,
+                response_deserializer=middleware_pb2.UploadResponse.FromString,
                 _registered_method=True)
         self.descargar_archivo = channel.unary_unary(
                 '/FileService/descargar_archivo',
-                request_serializer=fileservice_pb2.DownloadRequest.SerializeToString,
-                response_deserializer=fileservice_pb2.DownloadResponse.FromString,
+                request_serializer=middleware_pb2.DownloadRequest.SerializeToString,
+                response_deserializer=middleware_pb2.DownloadResponse.FromString,
                 _registered_method=True)
 
 
@@ -65,13 +66,13 @@ def add_FileServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'subir_archivo': grpc.unary_unary_rpc_method_handler(
                     servicer.subir_archivo,
-                    request_deserializer=fileservice_pb2.UploadRequest.FromString,
-                    response_serializer=fileservice_pb2.UploadResponse.SerializeToString,
+                    request_deserializer=middleware_pb2.UploadRequest.FromString,
+                    response_serializer=middleware_pb2.UploadResponse.SerializeToString,
             ),
             'descargar_archivo': grpc.unary_unary_rpc_method_handler(
                     servicer.descargar_archivo,
-                    request_deserializer=fileservice_pb2.DownloadRequest.FromString,
-                    response_serializer=fileservice_pb2.DownloadResponse.SerializeToString,
+                    request_deserializer=middleware_pb2.DownloadRequest.FromString,
+                    response_serializer=middleware_pb2.DownloadResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -99,8 +100,8 @@ class FileService:
             request,
             target,
             '/FileService/subir_archivo',
-            fileservice_pb2.UploadRequest.SerializeToString,
-            fileservice_pb2.UploadResponse.FromString,
+            middleware_pb2.UploadRequest.SerializeToString,
+            middleware_pb2.UploadResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -126,8 +127,8 @@ class FileService:
             request,
             target,
             '/FileService/descargar_archivo',
-            fileservice_pb2.DownloadRequest.SerializeToString,
-            fileservice_pb2.DownloadResponse.FromString,
+            middleware_pb2.DownloadRequest.SerializeToString,
+            middleware_pb2.DownloadResponse.FromString,
             options,
             channel_credentials,
             insecure,

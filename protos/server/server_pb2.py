@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x13server/server.proto\"!\n\x0cNotification\x12\x11\n\tmiddle_ip\x18\x01 \x01(\t\"\"\n\x0cInfoResponse\x12\x12\n\nnum_blocks\x18\x01 \x01(\x05\x32\x38\n\x0eNotifyMainServ\x12&\n\x06notify\x12\r.Notification\x1a\r.InfoResponseb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x13server/server.proto\"!\n\x0cNotification\x12\x11\n\tmiddle_ip\x18\x01 \x01(\t\"8\n\x0cInfoResponse\x12\x13\n\x0bused_blocks\x18\x01 \x01(\x05\x12\x13\n\x0b\x66ree_blocks\x18\x02 \x01(\x05\x32\x38\n\x0eNotifyMainServ\x12&\n\x06notify\x12\r.Notification\x1a\r.InfoResponseb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -34,7 +34,7 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_NOTIFICATION']._serialized_start=23
   _globals['_NOTIFICATION']._serialized_end=56
   _globals['_INFORESPONSE']._serialized_start=58
-  _globals['_INFORESPONSE']._serialized_end=92
-  _globals['_NOTIFYMAINSERV']._serialized_start=94
-  _globals['_NOTIFYMAINSERV']._serialized_end=150
+  _globals['_INFORESPONSE']._serialized_end=114
+  _globals['_NOTIFYMAINSERV']._serialized_start=116
+  _globals['_NOTIFYMAINSERV']._serialized_end=172
 # @@protoc_insertion_point(module_scope)

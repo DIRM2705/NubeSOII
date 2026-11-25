@@ -22,7 +22,7 @@ class Notifier(NotifyMainServServicer):
         middle_ip = request.middle_ip
         print(f"Se actualizó la ip del middleware: {middle_ip}")
         
-        return InfoResponse(num_blocks = blocks)
+        return InfoResponse(used_blocks = 0, free_blocks = blocks)
         
 def handle_notifications(ip, port):
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=1))

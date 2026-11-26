@@ -10,4 +10,5 @@ dependencies = [
     "grpcio-tools>=1.85.3",
     "paramiko>=5.1.0",
     "python-dotenv>=1.2.4",
+    "watchdog>=7.1.1",
 ]

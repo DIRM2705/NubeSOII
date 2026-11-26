@@ -14,27 +14,18 @@ import os
 from threading import Thread, Lock
 from dotenv import load_dotenv
 from heapq import heappush_max, heappop_max
-from enum import Enum
+from shared import BLOCK_SIZE, UploadCodes
 
 CLEAN_FILE = 0
 DIRTY_FILE = 1
 
 File_table = {} # {filename: [total_blocks_file, dirty_bit, [ip_srvs]]} -> Debe ser persistida en memoria
 
-BLOCK_SIZE = 1024*1024
 known_servs = set() # cadanas con estructura ip:puerto
 known_servs_lock = Lock()
 
 total_free_blocks = 0 # No olvidar decrementar
 heap_block = [] # (bloques_libres, bloques_ocupados, "ip:puerto")
-		
-class UploadCodes(Enum):
-	# success
-	_PRESENT_FILE = 1
-	_ABSENT_FILE = 0
-	# fail
-	_OUT_STORAGE = -1
-	_IN_USE = -2
 
 class FileService(FileServiceServicer):
 	def subir_archivo(self, request, context):

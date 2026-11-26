@@ -1,7 +1,7 @@
 from protos.dns.dns_pb2_grpc import DomainNameServiceStub
 from protos.dns.dns_pb2 import ServerRequest
 from protos.server.server_pb2_grpc import NotifyMainServServicer, add_NotifyMainServServicer_to_server
-from protos.server.server_pb2 import InfoResponse
+from protos.server.server_pb2 import InfoResponse, FileInfoResponse, AckResponse2
 from concurrent import futures
 import grpc
 import os
@@ -16,7 +16,7 @@ from pathlib import Path
 middle_ip = ""
 blocks = 10
 config = configparser.ConfigParser()
-config.read("server.ini")
+config.read("server.config")
 
 file_table_lock = Lock()
 file_table = {} # {filename: [min_block, max_block]}
@@ -65,6 +65,13 @@ class Notifier(NotifyMainServServicer):
         print(f"Se actualizó la ip del middleware: {middle_ip}")
         
         return InfoResponse(used_blocks = 0, free_blocks = blocks)
+    
+    def get_file_info(self, request, context):
+         constraints = file_table.get(request.filename, [-1, -1])
+         return FileInfoResponse(min_block = constraints[0], max_block = constraints[1])
+     
+    def delete_file(self, request, context):
+          return AckResponse2()
         
 def handle_notifications(ip, port):
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=1))
@@ -97,6 +104,7 @@ def startup():
 			middle_ip = resp.ip
 			
 		srv_notifier = handle_notifications(ip_local, puerto_local)
+		ConsistencyDaemon().start()
 		try:
 			srv_notifier.wait_for_termination()
 		except KeyboardInterrupt:

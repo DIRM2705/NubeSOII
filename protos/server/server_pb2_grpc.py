@@ -39,12 +39,34 @@ class NotifyMainServStub:
                 request_serializer=server_pb2.Notification.SerializeToString,
                 response_deserializer=server_pb2.InfoResponse.FromString,
                 _registered_method=True)
+        self.get_file_info = channel.unary_unary(
+                '/NotifyMainServ/get_file_info',
+                request_serializer=server_pb2.FileRequest.SerializeToString,
+                response_deserializer=server_pb2.FileInfoResponse.FromString,
+                _registered_method=True)
+        self.delete_file = channel.unary_unary(
+                '/NotifyMainServ/delete_file',
+                request_serializer=server_pb2.FileRequest.SerializeToString,
+                response_deserializer=server_pb2.AckResponse2.FromString,
+                _registered_method=True)
 
 
 class NotifyMainServServicer:
     """Missing associated documentation comment in .proto file."""
 
     def notify(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def get_file_info(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def delete_file(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -57,6 +79,16 @@ def add_NotifyMainServServicer_to_server(servicer, server):
                     servicer.notify,
                     request_deserializer=server_pb2.Notification.FromString,
                     response_serializer=server_pb2.InfoResponse.SerializeToString,
+            ),
+            'get_file_info': grpc.unary_unary_rpc_method_handler(
+                    servicer.get_file_info,
+                    request_deserializer=server_pb2.FileRequest.FromString,
+                    response_serializer=server_pb2.FileInfoResponse.SerializeToString,
+            ),
+            'delete_file': grpc.unary_unary_rpc_method_handler(
+                    servicer.delete_file,
+                    request_deserializer=server_pb2.FileRequest.FromString,
+                    response_serializer=server_pb2.AckResponse2.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -86,6 +118,60 @@ class NotifyMainServ:
             '/NotifyMainServ/notify',
             server_pb2.Notification.SerializeToString,
             server_pb2.InfoResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def get_file_info(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/NotifyMainServ/get_file_info',
+            server_pb2.FileRequest.SerializeToString,
+            server_pb2.FileInfoResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def delete_file(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/NotifyMainServ/delete_file',
+            server_pb2.FileRequest.SerializeToString,
+            server_pb2.AckResponse2.FromString,
             options,
             channel_credentials,
             insecure,

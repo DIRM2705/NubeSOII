@@ -58,6 +58,7 @@ class FileService(FileServiceServicer):
 				File_table[filename][1] = DIRTY_FILE
 				# Ver que nodos tienen los bloques
 				
+				
 			elif total_free_blocks - needed_blocks >= 0: #Verificar tamaño del archivo y clave registrada
 				total_free_blocks -= needed_blocks
 				File_table[filename] = [needed_blocks, DIRTY_FILE, []]
@@ -79,8 +80,6 @@ class FileService(FileServiceServicer):
 			return UploadResponse(ack=exist, nodes=dist_nodes)  
 				
 		return  UploadResponse(ack=UploadCodes._OUT_STORAGE, nodes=[])
-		
-	
 
 	def descargar_archivo(self, request, context):
 		filename = request.nombre_archivo

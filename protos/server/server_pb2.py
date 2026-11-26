@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x13server/server.proto\"!\n\x0cNotification\x12\x11\n\tmiddle_ip\x18\x01 \x01(\t\"8\n\x0cInfoResponse\x12\x13\n\x0bused_blocks\x18\x01 \x01(\x05\x12\x13\n\x0b\x66ree_blocks\x18\x02 \x01(\x05\x32\x38\n\x0eNotifyMainServ\x12&\n\x06notify\x12\r.Notification\x1a\r.InfoResponseb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x13server/server.proto\"!\n\x0cNotification\x12\x11\n\tmiddle_ip\x18\x01 \x01(\t\"8\n\x0cInfoResponse\x12\x13\n\x0bused_blocks\x18\x01 \x01(\x05\x12\x13\n\x0b\x66ree_blocks\x18\x02 \x01(\x05\"\x1f\n\x0b\x46ileRequest\x12\x10\n\x08\x66ilename\x18\x01 \x01(\t\"8\n\x10\x46ileInfoResponse\x12\x11\n\tmin_block\x18\x01 \x01(\x05\x12\x11\n\tmax_block\x18\x02 \x01(\x05\"\x1b\n\x0c\x41\x63kResponse2\x12\x0b\n\x03\x61\x63k\x18\x01 \x01(\x05\x32\x96\x01\n\x0eNotifyMainServ\x12&\n\x06notify\x12\r.Notification\x1a\r.InfoResponse\x12\x30\n\rget_file_info\x12\x0c.FileRequest\x1a\x11.FileInfoResponse\x12*\n\x0b\x64\x65lete_file\x12\x0c.FileRequest\x1a\r.AckResponse2b\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -35,6 +35,12 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_NOTIFICATION']._serialized_end=56
   _globals['_INFORESPONSE']._serialized_start=58
   _globals['_INFORESPONSE']._serialized_end=114
-  _globals['_NOTIFYMAINSERV']._serialized_start=116
-  _globals['_NOTIFYMAINSERV']._serialized_end=172
+  _globals['_FILEREQUEST']._serialized_start=116
+  _globals['_FILEREQUEST']._serialized_end=147
+  _globals['_FILEINFORESPONSE']._serialized_start=149
+  _globals['_FILEINFORESPONSE']._serialized_end=205
+  _globals['_ACKRESPONSE2']._serialized_start=207
+  _globals['_ACKRESPONSE2']._serialized_end=234
+  _globals['_NOTIFYMAINSERV']._serialized_start=237
+  _globals['_NOTIFYMAINSERV']._serialized_end=387
 # @@protoc_insertion_point(module_scope)

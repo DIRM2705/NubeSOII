@@ -44,7 +44,7 @@ class FileService(FileServiceServicer):
 					if free_blocks > file_block_used:
 						free_blocks -= file_block_used
 						used_blocks += file_block_used
-						heappush_max(heap_block, (free_blocks, used_blocks, svr_addr))
+						heappush_max(heap_block, (free_blocks, used_blocks, srv_addr))
 						
 			return UploadResponse(ack=1, nodes=dist_nodes)  
 		return  UploadResponse(ack=-1, nodes=[])

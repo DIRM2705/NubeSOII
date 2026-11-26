@@ -7,14 +7,56 @@ import grpc
 import os
 import socket
 from dotenv import load_dotenv
-from threading import Thread
+from threading import Thread, Lock
 import time
 import configparser
 from google.protobuf.empty_pb2 import Empty
+from pathlib import Path
 
 middle_ip = ""
 blocks = 10
+config = configparser.ConfigParser()
+config.read("server.ini")
 
+file_table_lock = Lock()
+file_table = {} # {filename: [min_block, max_block]}
+
+class ConsistencyDaemon(Thread):
+    def __init__(self):
+        super().__init__(daemon=True)
+    
+    def run(self):
+        route = Path(config['Filesystem']['blocks_path'])
+        if not route.is_dir():
+            print("La ruta de bloques no es un directorio")
+            return
+        
+        last_mod = route.stat().st_atime()
+        while True:
+            stats =route.stat()
+            access_time = stats.st_atime()
+            if access_time > last_mod:
+                last_mod = access_time
+                
+                visited_keys = set()
+                for file in route.iterdir():
+                    if file.is_file():
+                        num_block =file.name.split("_")[-1]
+                        root_name = file.name.removesuffix("_"+num_block)
+                        
+                        num_block = int(num_block)
+                        if root_name in visited_keys:
+                            file_table[root_name][0] = min(file_table[root_name][0], num_block)
+                            file_table[root_name][1] = max(file_table[root_name][1], num_block)
+                        else:
+                            file_table[root_name] = [num_block, num_block]
+                            
+                        visited_keys.add(root_name)
+                        
+                with file_table_lock:
+                    for key in set(file_table.keys()).difference(visited_keys):
+                        del file_table[key]                  
+            time.sleep(1)
 
 class Notifier(NotifyMainServServicer):
     def notify(self, request, context):

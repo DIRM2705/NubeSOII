@@ -30,10 +30,6 @@ port = os.environ.get("HOST_GRPC_PORT")
 USER = "usr1"
 PASSWORD = "hardpassword1234*"
 
-transport = paramiko.Transport((HOST, 22))
-transport.connect(username=USER, password=PASSWORD  )
-sftp = paramiko.SFTPClient.from_transport(transport)
-
 def upload(archivo : Path, dest : str):
     tam_archivo, bloques = particionar_archivo(archivo, 1024*1024)
     
@@ -42,16 +38,25 @@ def upload(archivo : Path, dest : str):
         resp = stub.subir_archivo(UploadRequest(nombre_archivo = archivo.name, tam_archivo = tam_archivo, clave ="clave"))
         
     if resp.ack != 1:
-        print("Error")
+        print(f"Error al solicitar espacio en el servidor para el archivo: {archivo.name}")
         return
+    
+    idx = 0
+    for node in resp.nodes:
+        srv_addr = node.srv_addr
+        nblocks = node.nblocks_to_use
+        transport = paramiko.Transport((srv_addr.split(":")[0], 22))
+        transport.connect(username=USER, password=PASSWORD)
+        sftp = paramiko.SFTPClient.from_transport(transport)
         
-    for i, bloque in enumerate(bloques, 1):
-        filename = f"{dest}/{archivo.with_suffix("").name}_{i}"
-        try:
-            sftp.putfo(bloque, filename)
-        finally:
-            sftp.close()
-            transport.close()
+        for _ in range(nblocks):
+            filename = f"{dest}/{archivo.with_suffix("").name}_{idx}"     
+            try:
+                sftp.putfo(bloques[idx], filename)
+                idx += 1
+            finally:
+                sftp.close()
+                transport.close()
             
 def download(archivo : Path):
     with grpc.insecure_channel(f"{HOST}:{port}") as channel:
@@ -75,4 +80,4 @@ if __name__ == "__main__":
     archivo = Path("prueba.txt")
     dest = "subdir"
     upload(archivo, dest)
-    download(Path("subdir/prueba.txt"))
+    #download(Path("subdir/prueba.txt"))

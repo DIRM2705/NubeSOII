@@ -25,6 +25,7 @@ message KnownServicesRequest
 message KnownServicesResponse
 {
     repeated string services = 1;
+    repeated bool alive = 2;
 }
 
 service DomainNameService

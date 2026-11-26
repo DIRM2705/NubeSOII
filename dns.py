@@ -2,40 +2,52 @@
 # Lleva el control de quién es el orquestador (middleware) y retorna su dirección cuando un cliente la requiere
 
 import grpc
-import time
 from protos.dns.dns_pb2 import AckResponse, KnownServicesResponse, IpResponse
 from protos.dns.dns_pb2_grpc import DomainNameServiceServicer, add_DomainNameServiceServicer_to_server
 from concurrent import futures
 from dotenv import load_dotenv
 import os
+from shared import ServerStatusCodes
+from threading import Lock
 
 class DNS(DomainNameServiceServicer):
-    _alive = set()
+    _srvs = {}
     _main_srv = ""
+    _srvs_lock = Lock()
+    _middle_lock = Lock()
     
     def register(self, request, context):
-        self._alive.add(f"{request.srv_ip}:{request.srv_port}")
-        print(f"Servidor con ip {request.srv_ip} registrado")
-        return IpResponse(ip = self._main_srv, ack = 1)
+        with self._srvs_lock:
+            self._srvs[f"{request.srv_ip}:{request.srv_port}"] = ServerStatusCodes._ALIVE
+            print(f"Servidor con ip {request.srv_ip} registrado")
+            
+        with self._middle_lock:
+            return IpResponse(ip = self._main_srv, ack = 1)
     
     def register_main_srv(self, request, context):
-        self._main_srv = f"{request.srv_ip}:{request.srv_port}"
-        print(f"Middleware en el servidor {request.srv_ip} registrado")
+        with self._middle_lock:
+            self._main_srv = f"{request.srv_ip}:{request.srv_port}"
+            print(f"Middleware en el servidor {request.srv_ip} registrado")
         return AckResponse(ack = 1)
         
     def delete_srv(self, request, context):
-        srv = f"{request.srv_ip}:{request.srv_port}"
-        if srv in self._alive:
-            self._alive.remove(srv)
-            return AckResponse(ack = 1)
-        else:
-            return AckResponse(ack = -1) 
+        with self._srvs_lock:
+            srv = f"{request.srv_ip}:{request.srv_port}"
+            self._srvs[srv] = ServerStatusCodes._DEAD
+        return AckResponse(ack = 1)
     
     def get_known_services(self, request, context):
         if request.get_first:
-            return KnownServicesResponse(services = [self._main_srv])
+            with self._middle_lock:
+                return KnownServicesResponse(services = [self._main_srv], alive = [ServerStatusCodes._ALIVE])
         else:
-            return KnownServicesResponse(services = list(self._alive))
+            srvs = []
+            alive = []
+            with self._srvs_lock:
+                for srv_addr, alive_stauts in self._srvs:
+                    srvs.append(srv_addr)
+                    alive.append(alive_stauts)
+            return KnownServicesResponse(services = srvs, alive = alive)
         
 def serve(ip : str, port : int, workers: int):
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=workers))

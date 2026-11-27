@@ -29,10 +29,16 @@ class FileWatchdog(FileSystemEventHandler):
     event_queue = Queue()
     
     def on_closed(self, event):
-        self._event_queue.put(("MODIFY", Path(event.src_path)))
+        path = Path(event.src_path)
+        if path.suffix == ".swp": #No admite archivos temporales
+            return
+        self.event_queue.put(("MODIFY", path))
             
     def on_deleted(self, event):
-        self._event_queue.put(("DELETE", Path(event.src_path)))
+        path = Path(event.src_path)
+        if path.suffix == ".swp": #No admite archivos temporales
+            return
+        self.event_queue.put(("DELETE", path))
         
            
 class ConsistencyDaemon(Thread):
@@ -63,7 +69,7 @@ class ConsistencyDaemon(Thread):
                                 continue
                                                 
                             #El archivo no existía, entonces se crea
-                            file_table_lock[root_name] = [num_block, num_block]
+                            file_table[root_name] = [num_block, num_block]
                             print(file_table)
                         case "DELETE":
                             #Verifica si el número de bloque es menor que el mínimo o mayor que el máximo
@@ -80,29 +86,28 @@ class ConsistencyDaemon(Thread):
                 self._watchdog.event_queue.task_done()
                 
     def run(self):
-        observer = Observer.schedule(
+        observer = Observer()
+        observer.schedule(
             self._watchdog,
             config['Filesystem']['blocks_path'],
             recursive = False
         )
         observer.start()
         try:
-            self._update()
+            self._update_fs()
         except KeyboardInterrupt:
             print("Deteniendo Consistency Daemon")
         finally:
             observer.stop()
             observer.join()
             
-            
-
 class Notifier(NotifyMainServServicer):
     def notify(self, request, context):
         global middle_ip
         middle_ip = request.middle_ip
         print(f"Se actualizó la ip del middleware: {middle_ip}")
         
-        return InfoResponse(used_blocks = 0, free_blocks = blocks)
+        return InfoResponse(used_blocks = 0, free_blocks = total_blocks)
     
     def get_file_info(self, request, context):
          constraints = file_table.get(request.filename, [-1, -1])

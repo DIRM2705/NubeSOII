@@ -28,17 +28,18 @@ heap_block = [] # (bloques_libres, bloques_ocupados, "ip:puerto")
 
 class FileService(FileServiceServicer):
 	def subir_archivo(self, request, context):
+		global total_free_blocks
 		filename = request.nombre_archivo
 		file_size = request.tam_archivo
 		clave = request.clave
 		
-		exist = UploadCodes._ABSENT_FILE
+		exist = UploadCodes._ABSENT_FILE.value
 		needed_blocks = ceil(file_size / BLOCK_SIZE)
 		dist_nodes = []
 		with file_table_lock:
 			file_status = File_table.get(filename, [0,0, []]) # TODO
 			if file_status[1] == DIRTY_FILE:
-				return UploadResponse(ack=UploadCodes._IN_USE, nodes=[])
+				return UploadResponse(ack=UploadCodes._IN_USE.value, nodes=[])
 			
 			if file_status[0] != 0: #El archivo existe porque tiene bloques
 				if needed_blocks < file_status[0]:
@@ -48,7 +49,7 @@ class FileService(FileServiceServicer):
 					known_servs.broadcast("delete_file", message)
 					
 				
-				exist = UploadCodes._PRESENT_FILE
+				exist = UploadCodes._PRESENT_FILE.value
 				File_table[filename][1] = DIRTY_FILE
 			elif total_free_blocks - needed_blocks >= 0: #El archivo no existía, verificar tamaño del archivo y clave registrada
 				total_free_blocks -= needed_blocks
@@ -70,7 +71,7 @@ class FileService(FileServiceServicer):
 						heappush_max(heap_block, (free_blocks, used_blocks, srv_addr))
 				return UploadResponse(ack=exist, nodes=dist_nodes)  
 				
-		return  UploadResponse(ack=UploadCodes._OUT_STORAGE, nodes=[])
+		return  UploadResponse(ack=UploadCodes._OUT_STORAGE.value, nodes=[])
 
 	def descargar_archivo(self, request, context): # recordar lock
 		filename = request.nombre_archivo
@@ -97,7 +98,7 @@ class StorageDaemon(Thread):
 				
 def notifyArrival():
 	global total_free_blocks
-	message = Notification(middle_ip = os.environ.get("HOSST_NAME"))
+	message = Notification(middle_ip = os.environ.get("HOST_NAME"))
 	responses = known_servs.broadcast("notify", message)
 	for server_addr, resp in responses:
 		heappush_max(heap_block, (resp.free_blocks, resp.used_blocks, server_addr))
@@ -105,20 +106,19 @@ def notifyArrival():
 		
 def serve(ip : str, port : int, workers: int):
 	try: 
-		channel = grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.get("DNS_PORT")}"):
+		channel = grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.get("DNS_PORT")}")
 		stub = DomainNameServiceStub(channel)
 		resp = stub.register_main_srv(ServerRequest(srv_ip = os.environ.get("HOST_NAME"), srv_port = os.environ.get("HOST_PORT")), timeout=5)
-	except grpc.RPCErrors as e:
+	except grpc.RpcError as e:
 		print("Error al registrar el middleware en el DNS")
-		if e.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
-			print("Timeout!!")
+		print(e.code(), e.details())
 		return
 	
 	global known_servs
 	known_servs = GRPCChannelMannager(resp.services, NotifyMainServStub)
 	notifyArrival()
 	
-	deamon = StorageDaemon(channel, stub)
+	daemon = StorageDaemon(channel, stub)
 	daemon.start() #Invoca al demonio 😈
 	
 	server = grpc.server(futures.ThreadPoolExecutor(max_workers=workers))

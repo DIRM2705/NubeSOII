@@ -32,8 +32,8 @@ class GRPCChannelMannager:
         
     def update_servers(self, servers : list, alive : list, stub_class):
         with self._known_servers_lock:
-            keys = self._known_servers.keys()
-            for i in range(servers):
+            keys = self._channels.keys()
+            for i in range(len(servers)):
                 server = servers[i]
                 if alive[i] and server not in keys: #El i-ésimo servidor vive? y no se ha registrado
                     self._channels[server] = grpc.insecure_channel(server)
@@ -51,13 +51,13 @@ class GRPCChannelMannager:
         call = getattr(self._stubs[srv_ip], method_name)
         
         try:
-            return call(request, timeout = 5)
+            return srv_ip, call(request, timeout = 5)
         except grpc.RpcError as e:
             print(e)
             return None
         
     def broadcast(self, method_name : str, request) -> tuple[str, any]:
         futuros = [self._executor.submit(self.call_srv, method_name, request, ip) for ip in self._stubs.keys()]
-        resultados = [futuro.result for futuro in as_completed(futuros)]
+        resultados = [futuro.result() for futuro in as_completed(futuros)]
         
         return resultados

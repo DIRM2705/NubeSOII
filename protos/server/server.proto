@@ -1,5 +1,7 @@
 syntax = "proto3";
 
+import "google/protobuf/empty.proto";
+
 message Notification
 {
     string middle_ip = 1;
@@ -16,21 +18,21 @@ message FileRequest
     string filename = 1;
 }
 
+message BlocksDeletionRequest
+{
+    string filename = 1;
+    repeated int32 blocks = 2;
+}
+
 message FileInfoResponse
 {
     int32 min_block = 1;
     int32 max_block = 2;
 }
 
-message AckResponse2
-{
-    int32 ack = 1;
-}
-
-
 service NotifyMainServ
 {
     rpc notify(Notification) returns (InfoResponse);
     rpc get_file_info(FileRequest) returns (FileInfoResponse);
-    rpc delete_file(FileRequest) returns (AckResponse2);
+    rpc delete_file(BlocksDeletionRequest) returns (google.protobuf.Empty);
 }

@@ -1,7 +1,7 @@
 from protos.dns.dns_pb2_grpc import DomainNameServiceStub
 from protos.dns.dns_pb2 import ServerRequest
 from protos.server.server_pb2_grpc import NotifyMainServServicer, add_NotifyMainServServicer_to_server
-from protos.server.server_pb2 import InfoResponse, FileInfoResponse, AckResponse2
+from protos.server.server_pb2 import InfoResponse, FileInfoResponse
 from concurrent import futures
 import grpc
 import os
@@ -22,6 +22,7 @@ config = configparser.ConfigParser()
 config.read("server.config")
 
 total_blocks = config['Filesystem'].getint('size') // BLOCK_SIZE
+used_blocks = 0
 file_table_lock = Lock()
 file_table = {} # {filename: [min_block, max_block]}
 
@@ -48,6 +49,7 @@ class ConsistencyDaemon(Thread):
         self._watchdog = FileWatchdog()
     
     def _update_fs(self):
+        global used_blocks
         while True:
             #Extrae la siguiente operación
             operation, file = self._watchdog.event_queue.get()
@@ -62,14 +64,16 @@ class ConsistencyDaemon(Thread):
                         case "MODIFY":
                             #El archivo ya había sido creado, es decir, solo se modificó
                             if root_name in file_table.keys():
-                                #Verifica si el número de bloque es menor que el mínimo o mayor que el máximo 
-                                #file_table[root_name][0] = min(file_table[root_name][0], num_block)
-                                file_table[root_name][1] = max(file_table[root_name][1], num_block)
+                                #Verifica si se añadió un nuevo bloque del archivo
+                                if file_table[root_name][1] < num_block:
+                                    file_table[root_name][1] = num_block
+                                    used_blocks += 1
                                 print(file_table)
                                 continue
                                                 
                             #El archivo no existía, entonces se crea
                             file_table[root_name] = [num_block, num_block]
+                            used_blocks += 1
                             print(file_table)
                         case "DELETE":
                             #Verifica si el número de bloque es menor que el mínimo o mayor que el máximo
@@ -77,13 +81,41 @@ class ConsistencyDaemon(Thread):
                             #Solo había un bloque
                             if file_table[root_name][0] == file_table[root_name][1]:
                                 del file_table[root_name]
+                                used_blocks -= 1
                             #Se borró el bloque máximo
                             elif file_table[root_name][1] == num_block:
+                                used_blocks -= 1
                                 file_table[root_name][1] -= 1
                             else:
                                 print("Pánico nos atacaaaan")
             finally:
                 self._watchdog.event_queue.task_done()
+                
+    def build_file_table(self):
+        global used_blocks
+        path = Path(config['Filesystem']['blocks_path'])
+        with file_table_lock:
+            for file in path.iterdir():
+                try:                    
+                    num_block =file.name.split("_")[-1]
+                    root_name = file.name.removesuffix("_"+num_block)
+                    num_block = int(num_block)
+                    
+                    used_blocks += 1 #Se encontró un bloque sano
+                    
+                    if root_name in file_table.keys():
+                        file_table[root_name][0] = min(file_table[root_name][0], num_block)
+                        file_table[root_name][1] = max(file_table[root_name][1], num_block)
+                        continue
+                                                                    
+                    #El archivo no existía, entonces se crea
+                    file_table[root_name] = [num_block, num_block]
+                except ValueError:
+                    #Este error se lanza cuando no se puede convertir el num_block por tener una extensión
+                    print(f"El archivo {file.name} no debería existir. Borrando")           
+                    os.remove(file.absolute())
+                    
+            print(file_table)                   
                 
     def run(self):
         observer = Observer()
@@ -93,6 +125,7 @@ class ConsistencyDaemon(Thread):
             recursive = False
         )
         observer.start()
+        self.build_file_table()
         try:
             self._update_fs()
         except KeyboardInterrupt:
@@ -110,11 +143,24 @@ class Notifier(NotifyMainServServicer):
         return InfoResponse(used_blocks = 0, free_blocks = total_blocks)
     
     def get_file_info(self, request, context):
-         constraints = file_table.get(request.filename, [-1, -1])
-         return FileInfoResponse(min_block = constraints[0], max_block = constraints[1])
+        constraints = file_table.get(request.filename, [-1, -1])
+        return FileInfoResponse(min_block = constraints[0], max_block = constraints[1])
      
     def delete_file(self, request, context):
-          return AckResponse2()
+        if request.filename not in file_table.keys():
+            return
+        
+        path = config['Filesystem']['blocks_path'] + request.filename + "_"
+        blocks = sorted(request.blocks, reverse=True) #Ordena de mayor a menor
+        
+        for block in blocks:
+            if block > file_table[request.filename][1]: #El bloque a eliminar no está en este servidor
+                continue
+            
+            full_path = path + block
+            os.remove(full_path)
+        
+        return Empty
         
 def handle_notifications(ip, port):
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=1))

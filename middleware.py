@@ -5,7 +5,7 @@ from protos.middleware.fileservice_pb2 import UploadResponse, DownloadResponse, 
 from protos.dns.dns_pb2 import ServerRequest, KnownServicesRequest
 from protos.dns.dns_pb2_grpc import DomainNameServiceStub
 from protos.server.server_pb2_grpc import NotifyMainServStub
-from protos.server.server_pb2 import Notification, FileRequest
+from protos.server.server_pb2 import Notification, FileRequest, BlocksDeletionRequest
 from math import ceil
 from concurrent import futures
 import grpc
@@ -43,7 +43,8 @@ class FileService(FileServiceServicer):
 			if file_status[0] != 0: #El archivo existe porque tiene bloques
 				if needed_blocks < file_status[0]:
 					# Hacer broadcast a todos los servidores para eliminar bloques que ya no se necesitan
-					message = FileRequest(filename = filename)
+					blocks_to_delete = [i for i in range(file_status[0] - needed_blocks, file_status[0] + 1)]
+					message = BlocksDeletionRequest(filename = filename, blocks = blocks_to_delete)
 					known_servs.broadcast("delete_file", message)
 				
 				exist = UploadCodes._PRESENT_FILE

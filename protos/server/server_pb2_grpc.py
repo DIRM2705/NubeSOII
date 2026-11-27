@@ -3,6 +3,7 @@
 import grpc
 import warnings
 
+from google.protobuf import empty_pb2 as google_dot_protobuf_dot_empty__pb2
 from . import server_pb2 as server_pb2
 
 GRPC_GENERATED_VERSION = '1.85.3'
@@ -46,8 +47,8 @@ class NotifyMainServStub:
                 _registered_method=True)
         self.delete_file = channel.unary_unary(
                 '/NotifyMainServ/delete_file',
-                request_serializer=server_pb2.FileRequest.SerializeToString,
-                response_deserializer=server_pb2.AckResponse2.FromString,
+                request_serializer=server_pb2.BlocksDeletionRequest.SerializeToString,
+                response_deserializer=google_dot_protobuf_dot_empty__pb2.Empty.FromString,
                 _registered_method=True)
 
 
@@ -87,8 +88,8 @@ def add_NotifyMainServServicer_to_server(servicer, server):
             ),
             'delete_file': grpc.unary_unary_rpc_method_handler(
                     servicer.delete_file,
-                    request_deserializer=server_pb2.FileRequest.FromString,
-                    response_serializer=server_pb2.AckResponse2.SerializeToString,
+                    request_deserializer=server_pb2.BlocksDeletionRequest.FromString,
+                    response_serializer=google_dot_protobuf_dot_empty__pb2.Empty.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -170,8 +171,8 @@ class NotifyMainServ:
             request,
             target,
             '/NotifyMainServ/delete_file',
-            server_pb2.FileRequest.SerializeToString,
-            server_pb2.AckResponse2.FromString,
+            server_pb2.BlocksDeletionRequest.SerializeToString,
+            google_dot_protobuf_dot_empty__pb2.Empty.FromString,
             options,
             channel_credentials,
             insecure,

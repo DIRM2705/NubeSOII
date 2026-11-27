@@ -28,6 +28,7 @@ class GRPCChannelMannager:
 		}
         
         self._known_servers_lock = Lock()
+        self._executor = ThreadPoolExecutor(max_workers=10)
         
     def update_servers(self, servers : list, alive : list, stub_class):
         with self._known_servers_lock:
@@ -55,9 +56,8 @@ class GRPCChannelMannager:
             print(e)
             return None
         
-    async def broadcast(self, method_name : str, request) -> tuple[str, any]:
-        with ThreadPoolExecutor(max_workers=10) as executor:
-            futuros = [executor.submit(self.call_srv, method_name, request, ip) for ip in self._stubs.keys()]
-            resultados = [futuro.result for futuro in as_completed(futuros)]
+    def broadcast(self, method_name : str, request) -> tuple[str, any]:
+        futuros = [self._executor.submit(self.call_srv, method_name, request, ip) for ip in self._stubs.keys()]
+        resultados = [futuro.result for futuro in as_completed(futuros)]
         
         return resultados

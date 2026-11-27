@@ -32,7 +32,7 @@ class DNS(DomainNameServiceServicer):
             print(f"Middleware en el servidor {request.srv_ip} registrado")
         
         with self._srvs_lock:
-            for srv_addr, alive_stauts in self._srvs:
+            for srv_addr, alive_stauts in self._srvs.items():
                 srvs.append(srv_addr)
                 alive.append(alive_stauts)
         
@@ -52,7 +52,7 @@ class DNS(DomainNameServiceServicer):
             srvs = []
             alive = []
             with self._srvs_lock:
-                for srv_addr, alive_stauts in self._srvs:
+                for srv_addr, alive_stauts in self._srvs.items():
                     srvs.append(srv_addr)
                     alive.append(alive_stauts)
             return KnownServicesResponse(services = srvs, alive = alive)

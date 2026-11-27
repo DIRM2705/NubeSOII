@@ -13,7 +13,7 @@ class UploadCodes(Enum):
 	_OUT_STORAGE = -1
 	_IN_USE = -2
  
-class ServerStatusCodes(Enum):
+class ServerStatusCodes:
     _ALIVE = True
     _DEAD = False
  

@@ -5,7 +5,7 @@ from protos.middleware.fileservice_pb2 import UploadResponse, DownloadResponse, 
 from protos.dns.dns_pb2 import ServerRequest, KnownServicesRequest
 from protos.dns.dns_pb2_grpc import DomainNameServiceStub
 from protos.server.server_pb2_grpc import NotifyMainServStub
-from protos.server.server_pb2 import Notification
+from protos.server.server_pb2 import Notification, FileRequest
 from math import ceil
 from concurrent import futures
 import grpc
@@ -14,15 +14,14 @@ import os
 from threading import Thread, Lock
 from dotenv import load_dotenv
 from heapq import heappush_max, heappop_max
-from shared import BLOCK_SIZE, UploadCodes
+from shared import BLOCK_SIZE, UploadCodes, GRPCChannelMannager
 
 CLEAN_FILE = 0
 DIRTY_FILE = 1
 
 File_table = {} # {filename: [total_blocks_file, dirty_bit, [ip_srvs]]} -> Debe ser persistida en memoria
-
-known_servs = set() # cadanas con estructura ip:puerto
-known_servs_lock = Lock()
+file_table_lock = Lock()
+known_servs = None #Se inicializa en StorageDaemon
 
 total_free_blocks = 0 # No olvidar decrementar
 heap_block = [] # (bloques_libres, bloques_ocupados, "ip:puerto")
@@ -36,21 +35,21 @@ class FileService(FileServiceServicer):
 		exist = UploadCodes._ABSENT_FILE
 		needed_blocks = ceil(file_size / BLOCK_SIZE)
 		dist_nodes = []
-		with known_servs_lock:
+		with file_table_lock:
 			file_status = File_table.get(filename, [0,0, []]) # TODO
 			if file_status[1] == DIRTY_FILE:
 				return UploadResponse(ack=UploadCodes._IN_USE, nodes=[])
 			
-			if file_status[0] != 0:
+			if file_status[0] != 0: #El archivo existe porque tiene bloques
 				if needed_blocks < file_status[0]:
-					pass # Hacer broadcast a todos los servidores para eliminar bloques que ya no se necesitan
+					# Hacer broadcast a todos los servidores para eliminar bloques que ya no se necesitan
+					message = FileRequest(filename = filename)
+					known_servs.broadcast("delete_file", message)
 				
 				exist = UploadCodes._PRESENT_FILE
 				File_table[filename][1] = DIRTY_FILE
 				# Ver que nodos tienen los bloques
-				
-				
-			elif total_free_blocks - needed_blocks >= 0: #Verificar tamaño del archivo y clave registrada
+			elif total_free_blocks - needed_blocks >= 0: #El archivo no existía, verificar tamaño del archivo y clave registrada
 				total_free_blocks -= needed_blocks
 				File_table[filename] = [needed_blocks, DIRTY_FILE, []]
 				global heap_block
@@ -91,27 +90,22 @@ class StorageDaemon(Thread):
 			while True:
 				stub = DomainNameServiceStub(channel)
 				resp = stub.get_known_services(KnownServicesRequest(get_first = False))
-				with known_servs_lock:
-					for service_addr in resp.services:
-						known_servs.add(service_addr)
+				known_servs.update_servers(resp.services, resp.alive, NotifyMainServStub)
 				
 				if arrival:
+					known_servs = GRPCChannelMannager(known_servs, NotifyMainServStub)
 					notifyArrival()
-					print(known_servs)
 					arrival = False
 				time.sleep(1)
 				
 def notifyArrival():
 	global total_free_blocks
-	with known_servs_lock:
-		for server_addr in known_servs:
-			with grpc.insecure_channel(server_addr) as channel:
-				stub = NotifyMainServStub(channel)
-				resp = stub.notify(Notification(middle_ip = os.environ.get("HOST_NAME")))
-				heappush_max(heap_block, (resp.free_blocks, resp.used_blocks, server_addr))
-				total_free_blocks += resp.free_blocks
+	message = Notification(middle_ip = os.environ.get("HOSST_NAME"))
+	responses = known_servs.broadcast("notify", message)
+	for server_addr, resp in responses:
+		heappush_max(heap_block, (resp.free_blocks, resp.used_blocks, server_addr))
+		total_free_blocks += resp.free_blocks
 		
-
 def serve(ip : str, port : int, workers: int):
 	server = grpc.server(futures.ThreadPoolExecutor(max_workers=workers))
 	servicer = FileService()

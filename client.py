@@ -35,8 +35,14 @@ def upload(archivo : Path, dest : str):
     
     with grpc.insecure_channel(f"{HOST}:{port}") as channel:
         stub = FileServiceStub(channel)
-        resp = stub.subir_archivo(UploadRequest(nombre_archivo = archivo.name, tam_archivo = tam_archivo, clave ="clave"))
-        
+        #Mover este try except a la interfaz
+        try:
+            resp = stub.subir_archivo(UploadRequest(nombre_archivo = archivo.name, tam_archivo = tam_archivo, clave ="clave"), timeout = 5)
+        except grpc.RpcError as e:
+            if e.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
+                print("Timeout de conexión")
+                return
+            
     if resp.ack != 1:
         print(f"Error al solicitar espacio en el servidor para el archivo: {archivo.name}")
         return
@@ -61,7 +67,12 @@ def upload(archivo : Path, dest : str):
 def download(archivo : Path):
     with grpc.insecure_channel(f"{HOST}:{port}") as channel:
             stub = FileServiceStub(channel)
-            resp = stub.descargar_archivo(DownloadRequest(nombre_archivo = archivo.name, clave = "clave"))
+            try:
+                resp = stub.descargar_archivo(DownloadRequest(nombre_archivo = archivo.name, clave = "clave"), timeout = 5)
+            except grpc.RpcError as e:
+                if e.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
+                    print("No me contesta el middleware :(")
+                    return
             
     if resp.num_bloques < 0:
         print("Error")

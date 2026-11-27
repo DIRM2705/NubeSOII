@@ -26,20 +26,10 @@ file_table_lock = Lock()
 file_table = {} # {filename: [min_block, max_block]}
 
 class FileWatchdog(FileSystemEventHandler):
-    _file_keys = set()
     event_queue = Queue()
-    
-    def _get_file_metadata(self, src_path) -> tuple[str, int]:
-        file = Path(src_path) #Obtiene el directorio del archivo creado
-        num_block =file.name.split("_")[-1]
-        root_name = file.name.removesuffix("_"+num_block)
-        num_block = int(num_block)
-        
-        return root_name, num_block
     
     def on_closed(self, event):
         self._event_queue.put(("MODIFY", Path(event.src_path)))
-            
             
     def on_deleted(self, event):
         self._event_queue.put(("DELETE", Path(event.src_path)))
@@ -65,25 +55,27 @@ class ConsistencyDaemon(Thread):
                     match operation:
                         case "MODIFY":
                             #El archivo ya había sido creado, es decir, solo se modificó
-                            if root_name in self._file_keys:
+                            if root_name in file_table.keys():
                                 #Verifica si el número de bloque es menor que el mínimo o mayor que el máximo 
-                                file_table[root_name][0] = min(file_table[root_name][0], num_block)
+                                #file_table[root_name][0] = min(file_table[root_name][0], num_block)
                                 file_table[root_name][1] = max(file_table[root_name][1], num_block)
                                 print(file_table)
-                                return
+                                continue
                                                 
                             #El archivo no existía, entonces se crea
-                            self._file_keys.add(root_name)
                             file_table_lock[root_name] = [num_block, num_block]
                             print(file_table)
                         case "DELETE":
-                            #Ya se había notificado la eliminación del archivo
-                            if root_name not in self._file_keys:
-                                return
-                        
-                            del file_table[root_name]
-                            self._file_keys.remove(root_name)
-                            print(file_table)
+                            #Verifica si el número de bloque es menor que el mínimo o mayor que el máximo
+                            
+                            #Solo había un bloque
+                            if file_table[root_name][0] == file_table[root_name][1]:
+                                del file_table[root_name]
+                            #Se borró el bloque máximo
+                            elif file_table[root_name][1] == num_block:
+                                file_table[root_name][1] -= 1
+                            else:
+                                print("Pánico nos atacaaaan")
             finally:
                 self._watchdog.event_queue.task_done()
                 

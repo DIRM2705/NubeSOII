@@ -154,14 +154,14 @@ class Notifier(NotifyMainServServicer):
         blocks = sorted(request.blocks, reverse=True) #Ordena de mayor a menor
         
         with file_table_lock:
-			for block in blocks:
-				if block > file_table[request.filename][1]: #El bloque a eliminar no está en este servidor
-					continue
-				
-				full_path = path + block
-				os.remove(full_path)
+            for block in blocks:
+                if block > file_table[request.filename][1]: #El bloque a eliminar no está en este servidor
+                    continue
+                
+                full_path = path + block
+                os.remove(full_path)
         
-			return BlocksDeletionResponse(remain_blocks=total_blocks-used_blocks)
+        return BlocksDeletionResponse(remain_blocks=total_blocks-used_blocks)
         
 def handle_notifications(ip, port):
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=1))

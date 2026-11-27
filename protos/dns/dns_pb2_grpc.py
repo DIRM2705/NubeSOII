@@ -42,7 +42,7 @@ class DomainNameServiceStub:
         self.register_main_srv = channel.unary_unary(
                 '/DomainNameService/register_main_srv',
                 request_serializer=dns_pb2.ServerRequest.SerializeToString,
-                response_deserializer=dns_pb2.AckResponse.FromString,
+                response_deserializer=dns_pb2.KnownServicesResponse.FromString,
                 _registered_method=True)
         self.delete_srv = channel.unary_unary(
                 '/DomainNameService/delete_srv',
@@ -94,7 +94,7 @@ def add_DomainNameServiceServicer_to_server(servicer, server):
             'register_main_srv': grpc.unary_unary_rpc_method_handler(
                     servicer.register_main_srv,
                     request_deserializer=dns_pb2.ServerRequest.FromString,
-                    response_serializer=dns_pb2.AckResponse.SerializeToString,
+                    response_serializer=dns_pb2.KnownServicesResponse.SerializeToString,
             ),
             'delete_srv': grpc.unary_unary_rpc_method_handler(
                     servicer.delete_srv,
@@ -160,7 +160,7 @@ class DomainNameService:
             target,
             '/DomainNameService/register_main_srv',
             dns_pb2.ServerRequest.SerializeToString,
-            dns_pb2.AckResponse.FromString,
+            dns_pb2.KnownServicesResponse.FromString,
             options,
             channel_credentials,
             insecure,

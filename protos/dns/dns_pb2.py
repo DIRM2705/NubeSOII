@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\rdns/dns.proto\"1\n\rServerRequest\x12\x0e\n\x06srv_ip\x18\x01 \x01(\t\x12\x10\n\x08srv_port\x18\x02 \x01(\t\"\x1a\n\x0b\x41\x63kResponse\x12\x0b\n\x03\x61\x63k\x18\x01 \x01(\x05\"%\n\nIpResponse\x12\n\n\x02ip\x18\x01 \x01(\t\x12\x0b\n\x03\x61\x63k\x18\x02 \x01(\x05\")\n\x14KnownServicesRequest\x12\x11\n\tget_first\x18\x01 \x01(\x08\"8\n\x15KnownServicesResponse\x12\x10\n\x08services\x18\x01 \x03(\t\x12\r\n\x05\x61live\x18\x02 \x03(\x08\x32\xe0\x01\n\x11\x44omainNameService\x12\'\n\x08register\x12\x0e.ServerRequest\x1a\x0b.IpResponse\x12\x31\n\x11register_main_srv\x12\x0e.ServerRequest\x1a\x0c.AckResponse\x12*\n\ndelete_srv\x12\x0e.ServerRequest\x1a\x0c.AckResponse\x12\x43\n\x12get_known_services\x12\x15.KnownServicesRequest\x1a\x16.KnownServicesResponseb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\rdns/dns.proto\"1\n\rServerRequest\x12\x0e\n\x06srv_ip\x18\x01 \x01(\t\x12\x10\n\x08srv_port\x18\x02 \x01(\t\"\x1a\n\x0b\x41\x63kResponse\x12\x0b\n\x03\x61\x63k\x18\x01 \x01(\x05\"%\n\nIpResponse\x12\n\n\x02ip\x18\x01 \x01(\t\x12\x0b\n\x03\x61\x63k\x18\x02 \x01(\x05\")\n\x14KnownServicesRequest\x12\x11\n\tget_first\x18\x01 \x01(\x08\"8\n\x15KnownServicesResponse\x12\x10\n\x08services\x18\x01 \x03(\t\x12\r\n\x05\x61live\x18\x02 \x03(\x08\x32\xea\x01\n\x11\x44omainNameService\x12\'\n\x08register\x12\x0e.ServerRequest\x1a\x0b.IpResponse\x12;\n\x11register_main_srv\x12\x0e.ServerRequest\x1a\x16.KnownServicesResponse\x12*\n\ndelete_srv\x12\x0e.ServerRequest\x1a\x0c.AckResponse\x12\x43\n\x12get_known_services\x12\x15.KnownServicesRequest\x1a\x16.KnownServicesResponseb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -42,5 +42,5 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_KNOWNSERVICESRESPONSE']._serialized_start=178
   _globals['_KNOWNSERVICESRESPONSE']._serialized_end=234
   _globals['_DOMAINNAMESERVICE']._serialized_start=237
-  _globals['_DOMAINNAMESERVICE']._serialized_end=461
+  _globals['_DOMAINNAMESERVICE']._serialized_end=471
 # @@protoc_insertion_point(module_scope)

@@ -25,10 +25,18 @@ class DNS(DomainNameServiceServicer):
             return IpResponse(ip = self._main_srv, ack = 1)
     
     def register_main_srv(self, request, context):
+		srvs = []
+		alive = []
         with self._middle_lock:
             self._main_srv = f"{request.srv_ip}:{request.srv_port}"
             print(f"Middleware en el servidor {request.srv_ip} registrado")
-        return AckResponse(ack = 1)
+        
+        with self._srvs_lock:
+			for srv_addr, alive_stauts in self._srvs:
+				srvs.append(srv_addr)
+				alive.append(alive_stauts)
+        
+        return KnownServicesResponse(services = srvs, alive = alive)
         
     def delete_srv(self, request, context):
         with self._srvs_lock:

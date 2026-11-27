@@ -11,7 +11,7 @@ from concurrent import futures
 import grpc
 import time
 import os
-from threading import Thread, Lock
+from threading import Thread, Lock, Event
 from dotenv import load_dotenv
 from heapq import heappush_max, heappop_max
 from shared import BLOCK_SIZE, UploadCodes, GRPCChannelMannager
@@ -43,13 +43,13 @@ class FileService(FileServiceServicer):
 			if file_status[0] != 0: #El archivo existe porque tiene bloques
 				if needed_blocks < file_status[0]:
 					# Hacer broadcast a todos los servidores para eliminar bloques que ya no se necesitan
-					blocks_to_delete = [i for i in range(file_status[0] - needed_blocks, file_status[0] + 1)]
+					blocks_to_delete = [i for i in range(needed_blocks, file_status[0] + 1)]
 					message = BlocksDeletionRequest(filename = filename, blocks = blocks_to_delete)
 					known_servs.broadcast("delete_file", message)
+					
 				
 				exist = UploadCodes._PRESENT_FILE
 				File_table[filename][1] = DIRTY_FILE
-				# Ver que nodos tienen los bloques
 			elif total_free_blocks - needed_blocks >= 0: #El archivo no existía, verificar tamaño del archivo y clave registrada
 				total_free_blocks -= needed_blocks
 				File_table[filename] = [needed_blocks, DIRTY_FILE, []]
@@ -68,11 +68,11 @@ class FileService(FileServiceServicer):
 						free_blocks -= file_block_used
 						used_blocks += file_block_used
 						heappush_max(heap_block, (free_blocks, used_blocks, srv_addr))
-			return UploadResponse(ack=exist, nodes=dist_nodes)  
+				return UploadResponse(ack=exist, nodes=dist_nodes)  
 				
 		return  UploadResponse(ack=UploadCodes._OUT_STORAGE, nodes=[])
 
-	def descargar_archivo(self, request, context):
+	def descargar_archivo(self, request, context): # recordar lock
 		filename = request.nombre_archivo
 		clave = request.clave
 		
@@ -81,23 +81,19 @@ class FileService(FileServiceServicer):
 
 class StorageDaemon(Thread):
 	
-	def __init__(self):
+	def __init__(self, channel, stub):
 		super().__init__(daemon=True)
+		self._channel = channel
+		self._stub = stub
+		self._stop_event =  Event()
 		
 	def run(self):
 		global known_servs
-		arrival = True
-		with grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.get("DNS_PORT")}") as channel:
-			while True:
-				stub = DomainNameServiceStub(channel)
-				resp = stub.get_known_services(KnownServicesRequest(get_first = False))
-				known_servs.update_servers(resp.services, resp.alive, NotifyMainServStub)
-				
-				if arrival:
-					known_servs = GRPCChannelMannager(known_servs, NotifyMainServStub)
-					notifyArrival()
-					arrival = False
-				time.sleep(1)
+		while not self._stop_event.is_set():
+			resp = self._stub.get_known_services(KnownServicesRequest(get_first = False))
+			known_servs.update_servers(resp.services, resp.alive, NotifyMainServStub)
+			time.sleep(1)
+		self._channel.close()
 				
 def notifyArrival():
 	global total_free_blocks
@@ -108,22 +104,30 @@ def notifyArrival():
 		total_free_blocks += resp.free_blocks
 		
 def serve(ip : str, port : int, workers: int):
+	try: 
+		channel = grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.get("DNS_PORT")}"):
+		stub = DomainNameServiceStub(channel)
+		resp = stub.register_main_srv(ServerRequest(srv_ip = os.environ.get("HOST_NAME"), srv_port = os.environ.get("HOST_PORT")), timeout=5)
+	except grpc.RPCErrors as e:
+		print("Error al registrar el middleware en el DNS")
+		if e.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
+			print("Timeout!!")
+		return
+	
+	global known_servs
+	known_servs = GRPCChannelMannager(resp.services, NotifyMainServStub)
+	notifyArrival()
+	
+	deamon = StorageDaemon(channel, stub)
+	daemon.start() #Invoca al demonio 😈
+	
 	server = grpc.server(futures.ThreadPoolExecutor(max_workers=workers))
 	servicer = FileService()
 	add_FileServiceServicer_to_server(servicer, server)
 	
 	server.add_insecure_port(f"{ip}:{port}")
-	server.start() 
-	
-	with grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.get("DNS_PORT")}") as channel:
-		stub = DomainNameServiceStub(channel)
-		resp = stub.register_main_srv(ServerRequest(srv_ip = os.environ.get("HOST_NAME"), srv_port = os.environ.get("HOST_PORT")))
-		
-		if resp.ack != 1:
-			print("Error al registrar el middleware en el DNS")
-			return
+	server.start()
 			
-	StorageDaemon().start() #Invoca al demonio 😈
 	print("-"*50)
 	print("Servicio de Middleware activo")
 	print("-"*50)
@@ -133,7 +137,8 @@ def serve(ip : str, port : int, workers: int):
 	except KeyboardInterrupt:
 		print("\nInterrupción desde teclado. Iniciando graceful shutdown...")
 		server.stop(5)
-	finally:
+		daemon._stop_event.set()
+		deamon.join()
 		print("Middleware detenido.")
 
 if __name__ == "__main__":

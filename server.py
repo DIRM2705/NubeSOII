@@ -1,7 +1,7 @@
 from protos.dns.dns_pb2_grpc import DomainNameServiceStub
 from protos.dns.dns_pb2 import ServerRequest
 from protos.server.server_pb2_grpc import NotifyMainServServicer, add_NotifyMainServServicer_to_server
-from protos.server.server_pb2 import InfoResponse, FileInfoResponse
+from protos.server.server_pb2 import InfoResponse, FileInfoResponse, BlocksDeletionResponse
 from concurrent import futures
 import grpc
 import os
@@ -153,14 +153,15 @@ class Notifier(NotifyMainServServicer):
         path = config['Filesystem']['blocks_path'] + request.filename + "_"
         blocks = sorted(request.blocks, reverse=True) #Ordena de mayor a menor
         
-        for block in blocks:
-            if block > file_table[request.filename][1]: #El bloque a eliminar no está en este servidor
-                continue
-            
-            full_path = path + block
-            os.remove(full_path)
+        with file_table_lock:
+			for block in blocks:
+				if block > file_table[request.filename][1]: #El bloque a eliminar no está en este servidor
+					continue
+				
+				full_path = path + block
+				os.remove(full_path)
         
-        return Empty
+			return BlocksDeletionResponse(remain_blocks=total_blocks-used_blocks)
         
 def handle_notifications(ip, port):
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=1))

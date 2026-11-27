@@ -32,7 +32,7 @@ service DomainNameService
 {
     rpc register(ServerRequest) returns (IpResponse);
     
-    rpc register_main_srv(ServerRequest) returns (AckResponse);
+    rpc register_main_srv(ServerRequest) returns (KnownServicesResponse);
 
     rpc delete_srv(ServerRequest) returns (AckResponse);
 

@@ -38,14 +38,13 @@ def upload(archivo : Path, dest : str):
         #Mover este try except a la interfaz
         try:
             resp = stub.subir_archivo(UploadRequest(nombre_archivo = archivo.name, tam_archivo = tam_archivo, clave ="clave"), timeout = 5)
+            if resp.ack != 1:
+                print(f"Error al solicitar espacio en el servidor para el archivo: {archivo.name}")
+                return
         except grpc.RpcError as e:
             if e.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
                 print("Timeout de conexión")
                 return
-            
-    if resp.ack != 1:
-        print(f"Error al solicitar espacio en el servidor para el archivo: {archivo.name}")
-        return
     
     idx = 0
     for node in resp.nodes:

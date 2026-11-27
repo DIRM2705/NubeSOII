@@ -24,7 +24,9 @@ file_table_lock = Lock()
 known_servs = None #Se inicializa en StorageDaemon
 
 total_free_blocks = 0 # No olvidar decrementar
+total_free_blocks_lock = Lock()
 heap_block = [] # (bloques_libres, bloques_ocupados, "ip:puerto")
+heap_block_lock = Lock()
 
 class FileService(FileServiceServicer):
 	def subir_archivo(self, request, context):
@@ -40,38 +42,61 @@ class FileService(FileServiceServicer):
 			file_status = File_table.get(filename, [0,0, []]) # TODO
 			if file_status[1] == DIRTY_FILE:
 				return UploadResponse(ack=UploadCodes._IN_USE.value, nodes=[])
+			File_table[filename][1] = DIRTY_FILE
+		
+		if file_status[0] != 0: #El archivo existe porque tiene bloques
+			if needed_blocks < file_status[0]:
+				# Hacer broadcast a todos los servidores para eliminar bloques que ya no se necesitan
+				blocks_to_delete = [i for i in range(needed_blocks, file_status[0] + 1)]
+				message = BlocksDeletionRequest(filename = Path(filename).stem, blocks = blocks_to_delete)
+				returns = known_servs.broadcast("delete_file", message)			
+				exist = UploadCodes._PRESENT_FILE.value #
+				
+				with heap_block_lock:
+				for ip, remain_blocks in returns:
+					if remain_blocks > 0:
+						for free_blocks, used_blocks, srv_addr in heap_block:
+							if srv_addr == ip:
+								heappush_max(heap_block, (remain_blocks, free_blocks+used_blocks-remain_blocks, srv_addr))
+			else:
+				# Falta condicion para cuando se expanda el archivo existente
+				needed_blocks -= file_status[0]	
+				distribute(needed_blocks, reupload=True)
+						
+		#El archivo no existía, verificar tamaño del archivo y clave registrada
+		distribute(needed_blocks)
+		
+	def confirm_upload(self, request, context):
+		if remained_blocks > 0:
 			
-			if file_status[0] != 0: #El archivo existe porque tiene bloques
-				if needed_blocks < file_status[0]:
-					# Hacer broadcast a todos los servidores para eliminar bloques que ya no se necesitan
-					blocks_to_delete = [i for i in range(needed_blocks, file_status[0] + 1)]
-					message = BlocksDeletionRequest(filename = filename, blocks = blocks_to_delete)
-					known_servs.broadcast("delete_file", message)
-					
-				
-				exist = UploadCodes._PRESENT_FILE.value
-				File_table[filename][1] = DIRTY_FILE
-			elif total_free_blocks - needed_blocks >= 0: #El archivo no existía, verificar tamaño del archivo y clave registrada
-				total_free_blocks -= needed_blocks
+	def distribute(needed_blocks, reupload=False):
+		global total_free_blocks
+		with total_free_blocks_lock:
+			if total_free_blocks - needed_blocks < 0:
+				return  UploadResponse(ack=UploadCodes._OUT_STORAGE.value, nodes=[])
+			total_free_blocks -= needed_blocks
+			
+		if not reupload:
+			with file_table_lock:
 				File_table[filename] = [needed_blocks, DIRTY_FILE, []]
-				global heap_block
-				# Seleccion de nodos por Worst-Fit
-				while needed_blocks != 0:
-					free_blocks, used_blocks, srv_addr = heappop_max(heap_block)
-					file_block_used = min(needed_blocks, free_blocks)
-					
-					dist_nodes.append(NodeData(srv_addr=srv_addr, nblocks_to_use=file_block_used))
-					File_table[filename][2].append(srv_addr)
-					
-					needed_blocks -= file_block_used
-					
-					if free_blocks > file_block_used:
-						free_blocks -= file_block_used
-						used_blocks += file_block_used
-						heappush_max(heap_block, (free_blocks, used_blocks, srv_addr))
-				return UploadResponse(ack=exist, nodes=dist_nodes)  
+		
+		global heap_block
+		# Seleccion de nodos por Worst-Fit
+		with heap_block_lock:
+			while needed_blocks != 0:
+				free_blocks, used_blocks, srv_addr = heappop_max(heap_block)
+				file_block_used = min(needed_blocks, free_blocks)
 				
-		return  UploadResponse(ack=UploadCodes._OUT_STORAGE.value, nodes=[])
+				dist_nodes.append(NodeData(srv_addr=srv_addr, nblocks_to_use=file_block_used))
+				File_table[filename][2].append(srv_addr)
+				needed_blocks -= file_block_used
+				
+				if free_blocks > file_block_used:
+					free_blocks -= file_block_used
+					used_blocks += file_block_used
+					# Hacer PING para actualizar bajo demanda el heap
+					heappush_max(heap_block, (free_blocks, used_blocks, srv_addr))
+		return UploadResponse(ack=exist, nodes=dist_nodes)
 
 	def descargar_archivo(self, request, context): # recordar lock
 		filename = request.nombre_archivo

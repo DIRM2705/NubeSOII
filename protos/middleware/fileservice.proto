@@ -30,10 +30,17 @@ message DownloadResponse
     int32 num_bloques = 1;
 }
 
+message ConfirmUploadRequest
+{
+    int32 remained_blocks = 1;
+}
+
 service FileService
 {
     rpc subir_archivo(UploadRequest) returns (UploadResponse);
 
     rpc descargar_archivo(DownloadRequest) returns (DownloadResponse);
+    
+    rpc confirm_upload(ConfirmUploadRequest) returns (UploadResponse);
 }
 

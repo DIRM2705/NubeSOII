@@ -5,7 +5,7 @@ ARCHIVO="/etc/ssh/sshd_config"
 DIRECTORIO="/srv/sftp/$USUARIO"
 
 # Comprobar que se ejecute como root
-if [ "$EUID" -ne 0 ]; then
+if [ "$(id -u)" -ne 0 ]; then
     echo "Error: Ejecute el script con sudo."
     exit 1
 fi

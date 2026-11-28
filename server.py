@@ -147,11 +147,14 @@ class Notifier(NotifyMainServServicer):
         return FileInfoResponse(min_block = constraints[0], max_block = constraints[1])
      
     def delete_file(self, request, context):
+        print(request.filename)
         if request.filename not in file_table.keys():
             return
         
         path = config['Filesystem']['blocks_path'] + request.filename + "_"
         blocks = sorted(request.blocks, reverse=True) #Ordena de mayor a menor
+        
+        print(f"Eliminando {blocks}")
         
         with file_table_lock:
             for block in blocks:

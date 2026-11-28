@@ -53,16 +53,16 @@ def upload(archivo : Path, dest : str):
                 
                 print(f"Enviando {nblocks} al servidor {srv_addr}")
                     
-                for _ in range(nblocks):
-                    filename = f"{dest}/{archivo.with_suffix("").name}_{idx}"     
-                    try:
+                try:
+                    for _ in range(nblocks):
+                        filename = f"{dest}/{archivo.with_suffix("").name}_{idx}"               
                         sftp.putfo(bloques[idx], filename)
                         idx += 1
-                    except Exception as e:
-                        print(e)
-                    finally:
-                        sftp.close()
-                        transport.close()
+                except Exception as e:
+                    print(e)
+                finally:
+                    sftp.close()
+                    transport.close()
         except grpc.RpcError as e:
             print(e)
             if e.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
@@ -94,6 +94,6 @@ def download(archivo : Path):
             
 if __name__ == "__main__":
     archivo = Path("prueba.txt")
-    dest = "subdir"
+    dest = "upload"
     upload(archivo, dest)
     #download(Path("subdir/prueba.txt"))

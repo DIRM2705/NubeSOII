@@ -15,6 +15,7 @@ from threading import Thread, Lock, Event
 from dotenv import load_dotenv
 from heapq import heappush_max, heappop_max
 from shared import BLOCK_SIZE, UploadCodes, GRPCChannelMannager
+import socket
 
 CLEAN_FILE = 0
 DIRTY_FILE = 1
@@ -61,10 +62,10 @@ class FileService(FileServiceServicer):
 			else:
 				# Falta condicion para cuando se expanda el archivo existente
 				needed_blocks -= file_status[0]	
-				distribute(needed_blocks, reupload=True)
+				return self.distribute(needed_blocks, reupload=True)
 						
 		#El archivo no existía, verificar tamaño del archivo y clave registrada
-		distribute(needed_blocks)
+		return self.distribute(needed_blocks)
 		
 	def confirm_upload(self, request, context):
 		if remained_blocks > 0:
@@ -129,7 +130,7 @@ def notifyArrival():
 		heappush_max(heap_block, (resp.free_blocks, resp.used_blocks, server_addr))
 		total_free_blocks += resp.free_blocks
 		
-def serve(ip : str, port : int, workers: int):
+def serve(workers: int):
 	try: 
 		channel = grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.get("DNS_PORT")}")
 		stub = DomainNameServiceStub(channel)
@@ -149,8 +150,12 @@ def serve(ip : str, port : int, workers: int):
 	server = grpc.server(futures.ThreadPoolExecutor(max_workers=workers))
 	servicer = FileService()
 	add_FileServiceServicer_to_server(servicer, server)
+ 
+	with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+		s.connect(("8.8.8.8", 0))
+		ip_local, puerto_local = s.getsockname()
 	
-	server.add_insecure_port(f"{ip}:{port}")
+	server.add_insecure_port(f"{ip_local}:{puerto_local}")
 	server.start()
 			
 	print("-"*50)
@@ -163,9 +168,9 @@ def serve(ip : str, port : int, workers: int):
 		print("\nInterrupción desde teclado. Iniciando graceful shutdown...")
 		server.stop(5)
 		daemon._stop_event.set()
-		deamon.join()
+		daemon.join()
 		print("Middleware detenido.")
 
 if __name__ == "__main__":
 	load_dotenv()
-	serve(os.environ.get("HOST_NAME"), os.environ.get("HOST_GRPC_PORT"), 10)
+	serve(10)

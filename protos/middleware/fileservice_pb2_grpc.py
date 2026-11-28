@@ -3,7 +3,8 @@
 import grpc
 import warnings
 
-from . import fileservice_pb2 as middleware_pb2
+from google.protobuf import empty_pb2 as google_dot_protobuf_dot_empty__pb2
+from . import fileservice_pb2 as fileservice_pb2
 
 GRPC_GENERATED_VERSION = '1.85.3'
 GRPC_VERSION = grpc.__version__
@@ -36,13 +37,23 @@ class FileServiceStub:
         """
         self.subir_archivo = channel.unary_unary(
                 '/FileService/subir_archivo',
-                request_serializer=middleware_pb2.UploadRequest.SerializeToString,
-                response_deserializer=middleware_pb2.UploadResponse.FromString,
+                request_serializer=fileservice_pb2.UploadRequest.SerializeToString,
+                response_deserializer=fileservice_pb2.UploadResponse.FromString,
                 _registered_method=True)
         self.descargar_archivo = channel.unary_unary(
                 '/FileService/descargar_archivo',
-                request_serializer=middleware_pb2.DownloadRequest.SerializeToString,
-                response_deserializer=middleware_pb2.DownloadResponse.FromString,
+                request_serializer=fileservice_pb2.FileRequest.SerializeToString,
+                response_deserializer=fileservice_pb2.DownloadResponse.FromString,
+                _registered_method=True)
+        self.eliminar_archivo = channel.unary_unary(
+                '/FileService/eliminar_archivo',
+                request_serializer=fileservice_pb2.FileRequest.SerializeToString,
+                response_deserializer=google_dot_protobuf_dot_empty__pb2.Empty.FromString,
+                _registered_method=True)
+        self.confirm_upload = channel.unary_unary(
+                '/FileService/confirm_upload',
+                request_serializer=fileservice_pb2.ConfirmUploadRequest.SerializeToString,
+                response_deserializer=fileservice_pb2.UploadResponse.FromString,
                 _registered_method=True)
 
 
@@ -61,18 +72,40 @@ class FileServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def eliminar_archivo(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def confirm_upload(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_FileServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
             'subir_archivo': grpc.unary_unary_rpc_method_handler(
                     servicer.subir_archivo,
-                    request_deserializer=middleware_pb2.UploadRequest.FromString,
-                    response_serializer=middleware_pb2.UploadResponse.SerializeToString,
+                    request_deserializer=fileservice_pb2.UploadRequest.FromString,
+                    response_serializer=fileservice_pb2.UploadResponse.SerializeToString,
             ),
             'descargar_archivo': grpc.unary_unary_rpc_method_handler(
                     servicer.descargar_archivo,
-                    request_deserializer=middleware_pb2.DownloadRequest.FromString,
-                    response_serializer=middleware_pb2.DownloadResponse.SerializeToString,
+                    request_deserializer=fileservice_pb2.FileRequest.FromString,
+                    response_serializer=fileservice_pb2.DownloadResponse.SerializeToString,
+            ),
+            'eliminar_archivo': grpc.unary_unary_rpc_method_handler(
+                    servicer.eliminar_archivo,
+                    request_deserializer=fileservice_pb2.FileRequest.FromString,
+                    response_serializer=google_dot_protobuf_dot_empty__pb2.Empty.SerializeToString,
+            ),
+            'confirm_upload': grpc.unary_unary_rpc_method_handler(
+                    servicer.confirm_upload,
+                    request_deserializer=fileservice_pb2.ConfirmUploadRequest.FromString,
+                    response_serializer=fileservice_pb2.UploadResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -100,8 +133,8 @@ class FileService:
             request,
             target,
             '/FileService/subir_archivo',
-            middleware_pb2.UploadRequest.SerializeToString,
-            middleware_pb2.UploadResponse.FromString,
+            fileservice_pb2.UploadRequest.SerializeToString,
+            fileservice_pb2.UploadResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -127,8 +160,62 @@ class FileService:
             request,
             target,
             '/FileService/descargar_archivo',
-            middleware_pb2.DownloadRequest.SerializeToString,
-            middleware_pb2.DownloadResponse.FromString,
+            fileservice_pb2.FileRequest.SerializeToString,
+            fileservice_pb2.DownloadResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def eliminar_archivo(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/FileService/eliminar_archivo',
+            fileservice_pb2.FileRequest.SerializeToString,
+            google_dot_protobuf_dot_empty__pb2.Empty.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def confirm_upload(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/FileService/confirm_upload',
+            fileservice_pb2.ConfirmUploadRequest.SerializeToString,
+            fileservice_pb2.UploadResponse.FromString,
             options,
             channel_credentials,
             insecure,

@@ -1,16 +1,16 @@
 syntax = "proto3";
 
+import "google/protobuf/empty.proto";
+
 message UploadRequest
 {
     string nombre_archivo = 1;
     int32 tam_archivo = 2;
-    string clave = 3;
 }
 
-message DownloadRequest
+message FileRequest
 {
     string nombre_archivo = 1;
-    string clave = 2;
 }
 
 message UploadResponse
@@ -27,7 +27,8 @@ message NodeData
 
 message DownloadResponse
 {
-    int32 num_bloques = 1;
+    repeated NodeData nodes = 1;
+    int32 num_bloques = 2;
 }
 
 message ConfirmUploadRequest
@@ -39,7 +40,9 @@ service FileService
 {
     rpc subir_archivo(UploadRequest) returns (UploadResponse);
 
-    rpc descargar_archivo(DownloadRequest) returns (DownloadResponse);
+    rpc descargar_archivo(FileRequest) returns (DownloadResponse);
+
+    rpc eliminar_archivo(FileRequest) returns (google.protobuf.Empty);
     
     rpc confirm_upload(ConfirmUploadRequest) returns (UploadResponse);
 }

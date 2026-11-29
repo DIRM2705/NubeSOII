@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 from heapq import heappush_max, heappop_max
 from shared import BLOCK_SIZE, UploadCodes, GRPCChannelMannager
 import socket
+import configparser
 
 CLEAN_FILE = 0
 DIRTY_FILE = 1
@@ -28,6 +29,10 @@ total_free_blocks = 0 # No olvidar decrementar
 total_free_blocks_lock = Lock()
 heap_block = [] # (bloques_libres, bloques_ocupados, "ip:puerto")
 heap_block_lock = Lock()
+
+config = configparser.ConfigParser()
+
+config.read("middleware.config")
 
 class FileService(FileServiceServicer):
 	def subir_archivo(self, request, context):
@@ -122,55 +127,64 @@ class StorageDaemon(Thread):
 			time.sleep(1)
 		self._channel.close()
 				
-def notifyArrival():
+def notifyArrival(local_ip : str):
 	global total_free_blocks
-	message = Notification(middle_ip = os.environ.get("HOST_NAME"))
+	message = Notification(middle_ip = local_ip)
 	responses = known_servs.broadcast("notify", message)
 	for server_addr, resp in responses:
 		heappush_max(heap_block, (resp.free_blocks, resp.used_blocks, server_addr))
 		total_free_blocks += resp.free_blocks
 		
-def serve(workers: int):
-	try: 
-		channel = grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.get("DNS_PORT")}")
-		stub = DomainNameServiceStub(channel)
-		resp = stub.register_main_srv(ServerRequest(srv_ip = os.environ.get("HOST_NAME"), srv_port = os.environ.get("HOST_PORT")), timeout=5)
-	except grpc.RpcError as e:
-		print("Error al registrar el middleware en el DNS")
-		print(e.code(), e.details())
-		return
-	
-	global known_servs
-	known_servs = GRPCChannelMannager(resp.services, NotifyMainServStub)
-	notifyArrival()
-	
-	daemon = StorageDaemon(channel, stub)
-	daemon.start() #Invoca al demonio 😈
-	
-	server = grpc.server(futures.ThreadPoolExecutor(max_workers=workers))
-	servicer = FileService()
-	add_FileServiceServicer_to_server(servicer, server)
- 
-	with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-		s.connect(("8.8.8.8", 0))
-		ip_local, puerto_local = s.getsockname()
-	
-	server.add_insecure_port(f"{ip_local}:{puerto_local}")
-	server.start()
-			
-	print("-"*50)
-	print("Servicio de Middleware activo")
-	print("-"*50)
-	
-	try:
-		server.wait_for_termination()
-	except KeyboardInterrupt:
-		print("\nInterrupción desde teclado. Iniciando graceful shutdown...")
-		server.stop(5)
-		daemon._stop_event.set()
-		daemon.join()
-		print("Middleware detenido.")
+def serve():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.connect(("8.8.8.8", 0))
+        ip_local, _ = s.getsockname()
+        
+    try: 
+        channel = grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.get("DNS_PORT")}")
+        stub = DomainNameServiceStub(channel)
+        resp = stub.register_main_srv(ServerRequest(srv_ip = ip_local), timeout=5)
+    except grpc.RpcError as e:
+        print("Error al registrar el middleware en el DNS")
+        print(e.code(), e.details())
+        return
+    
+    global known_servs
+    known_servs = GRPCChannelMannager(resp.services, NotifyMainServStub)
+    notifyArrival(ip_local)
+    
+    daemon = StorageDaemon(channel, stub)
+    daemon.start() #Invoca al demonio 😈
+    
+    fs_server = grpc.server(futures.ThreadPoolExecutor(max_workers=config['Connections']['fs_workers']))
+    fs_servicer = FileService()
+    add_FileServiceServicer_to_server(fs_servicer, fs_server)
+    
+    auth_server = grpc.server(futures.ThreadPoolExecutor(max_workers=config['Connections']['auth_workers']))
+    #auth_servicer = AuthService()
+    #add_AuthServiceServicer_to_server(auth_servicer, auth_server)
+
+    fs_server.add_insecure_port(f"{ip_local}:{5050}")
+    fs_server.start()
+    
+    auth_server.add_insecure_port(f"{ip_local}:{5051}")
+    auth_server.start()
+    
+    print("-"*50)
+    print("Servicio de Middleware activo")
+    print("-"*50)
+    
+    try:
+        fs_server.wait_for_termination()
+        auth_server.wait_for_termination()
+    except KeyboardInterrupt:
+        print("\nInterrupción desde teclado. Iniciando graceful shutdown...")
+        fs_server.stop(5)
+        auth_server.stop(5)
+        daemon._stop_event.set()
+        daemon.join()
+        print("Middleware detenido.")
 
 if __name__ == "__main__":
 	load_dotenv()
-	serve(10)
+	serve()

@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+message AuthenticationRequest
+{
+    string usr_name = 1;
+    string pub_key = 2;
+}
+
+message AuthenticationResponse
+{
+    int32 success = 1;
+}
+
+service AuthenticationService
+{
+    // Falta crear, eliminar y editar usuarios si los hubiera
+    rpc auth(AuthenticationRequest) returns (AuthenticationResponse);
+}

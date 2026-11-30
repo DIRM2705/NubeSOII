@@ -13,7 +13,7 @@ import time
 import os
 from threading import Thread, Lock, Event
 from dotenv import load_dotenv
-from heapq import heappush_max, heappop_max
+from sortedcontainers import SortedDict
 from shared import BLOCK_SIZE, UploadCodes, GRPCChannelMannager
 import socket
 import configparser
@@ -27,14 +27,48 @@ known_servs = None
 
 total_free_blocks = 0 # No olvidar decrementar
 total_free_blocks_lock = Lock()
-heap_block = [] # (bloques_libres, bloques_ocupados, "ip:puerto")
-heap_block_lock = Lock()
+
+tree_block = TreeBlock()
 
 config = configparser.ConfigParser()
-
 config.read("middleware.config")
 
+class TreeBlock():
+	def __init__():
+		self._tree_block = SortedDict() # {bloques_libres: [(bloques_totales,"ip:puerto")]}
+		self._tree_lock = Lock()
+	
+	def insert(self, key: int, value: tuple):
+		with self._tree_lock:
+			if key in self._tree_block:
+				self._tree_block[key].append(value)
+			else:
+				self._tree_block[key] = [value]
+	
+	def remove(self, key: int, value: tuple):
+		with self._tree_lock:
+			node = self._tree_block.get(key, None)
+			if node and value in node:
+				node.remove(value)
+				if not node:
+					del self._tree_block[key]
+			else:
+				raise ValueError("Key o value inválidos")
+	
+	def get_max(self) -> tuple | None:
+		with self._tree_lock:
+			try:
+				max_key = self._tree_block.keys(-1)
+				max_ = self.__tree_block[max_key].pop()
+				if not node:
+					del self._tree_block[key]
+			except IndexError:
+				return None
+				
+		return max_key, max_	
+
 class FileService(FileServiceServicer):
+	
 	def subir_archivo(self, request, context):
 		global total_free_blocks
 		filename = request.nombre_archivo
@@ -50,6 +84,7 @@ class FileService(FileServiceServicer):
 				return UploadResponse(ack=UploadCodes._IN_USE.value, nodes=[])
 			File_table[filename][1] = DIRTY_FILE
 		
+		global tree_block
 		if file_status[0] != 0: #El archivo existe porque tiene bloques
 			if needed_blocks < file_status[0]:
 				# Hacer broadcast a todos los servidores para eliminar bloques que ya no se necesitan
@@ -58,10 +93,10 @@ class FileService(FileServiceServicer):
 				returns = known_servs.broadcast("delete_file", message)			
 				exist = UploadCodes._PRESENT_FILE.value #
 				
-				with heap_block_lock:
 				for ip, remain_blocks in returns:
 					if remain_blocks > 0:
-						for free_blocks, used_blocks, srv_addr in heap_block:
+						tree_block.remove(,(total_blocks, ip))
+						
 							if srv_addr == ip:
 								heappush_max(heap_block, (remain_blocks, free_blocks+used_blocks-remain_blocks, srv_addr))
 			else:
@@ -69,11 +104,11 @@ class FileService(FileServiceServicer):
 				needed_blocks -= file_status[0]	
 				return self.distribute(needed_blocks, reupload=True)
 						
-		#El archivo no existía, verificar tamaño del archivo y clave registrada
+		#El archivo no existía, verificar tamaño del archivo
 		return self.distribute(needed_blocks)
 		
 	def confirm_upload(self, request, context):
-		if remained_blocks > 0:
+		pass
 			
 	def distribute(needed_blocks, reupload=False):
 		global total_free_blocks
@@ -86,22 +121,22 @@ class FileService(FileServiceServicer):
 			with file_table_lock:
 				File_table[filename] = [needed_blocks, DIRTY_FILE, []]
 		
-		global heap_block
+		global tree_block
 		# Seleccion de nodos por Worst-Fit
-		with heap_block_lock:
-			while needed_blocks != 0:
-				free_blocks, used_blocks, srv_addr = heappop_max(heap_block)
-				file_block_used = min(needed_blocks, free_blocks)
+		while needed_blocks != 0:
+			free_blocks, total_blocks, srv_addr = tree_block.get_max()
+			file_block_used = min(needed_blocks, free_blocks)
 				
-				dist_nodes.append(NodeData(srv_addr=srv_addr, nblocks_to_use=file_block_used))
-				File_table[filename][2].append(srv_addr)
-				needed_blocks -= file_block_used
+			dist_nodes.append(NodeData(srv_addr=srv_addr, nblocks_to_use=file_block_used))
+			File_table[filename][2].append(srv_addr)
+			needed_blocks -= file_block_used
 				
-				if free_blocks > file_block_used:
-					free_blocks -= file_block_used
-					used_blocks += file_block_used
-					# Hacer PING para actualizar bajo demanda el heap
-					heappush_max(heap_block, (free_blocks, used_blocks, srv_addr))
+			if free_blocks > file_block_used:
+				free_blocks -= file_block_used
+				used_blocks += file_block_used
+				# Hacer PING para actualizar bajo demanda
+				tree_block.insert(free_blocks, (total_blocks, srv_addr))
+				
 		return UploadResponse(ack=exist, nodes=dist_nodes)
 
 	def descargar_archivo(self, request, context): # recordar lock
@@ -132,9 +167,9 @@ def notifyArrival(local_ip : str):
 	message = Notification(middle_ip = local_ip)
 	responses = known_servs.broadcast("notify", message)
 	for server_addr, resp in responses:
-		heappush_max(heap_block, (resp.free_blocks, resp.used_blocks, server_addr))
+		tree_block.insert(resp.free_blocks,(resp.used_blocks+resp.free_blocks, server_addr))
 		total_free_blocks += resp.free_blocks
-		
+			
 def serve():
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.connect(("8.8.8.8", 0))
@@ -156,11 +191,11 @@ def serve():
     daemon = StorageDaemon(channel, stub)
     daemon.start() #Invoca al demonio 😈
     
-    fs_server = grpc.server(futures.ThreadPoolExecutor(max_workers=config['Connections']['fs_workers']))
+    fs_server = grpc.server(futures.ThreadPoolExecutor(max_workers=config['Connections'].getint('fs_workers')))
     fs_servicer = FileService()
     add_FileServiceServicer_to_server(fs_servicer, fs_server)
     
-    auth_server = grpc.server(futures.ThreadPoolExecutor(max_workers=config['Connections']['auth_workers']))
+    auth_server = grpc.server(futures.ThreadPoolExecutor(max_workers=config['Connections'].getint('auth_workers')))
     #auth_servicer = AuthService()
     #add_AuthServiceServicer_to_server(auth_servicer, auth_server)
 
@@ -171,7 +206,7 @@ def serve():
     auth_server.start()
     
     print("-"*50)
-    print("Servicio de Middleware activo")
+    print(f"Servicio de Middleware y Atutenticación escuchando en {ip_local}")
     print("-"*50)
     
     try:

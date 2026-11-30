@@ -1,8 +1,10 @@
+#!/bin/bash
 GRUPO="sftponly"
 USUARIO="usr1"
 PASSWORD='hardpassword1234*'
 ARCHIVO="/etc/ssh/sshd_config"
 DIRECTORIO="/srv/sftp/$USUARIO"
+CLAVES="/etc/ssh/authorized_keys"
 
 # Comprobar que se ejecute como root
 if [ "$(id -u)" -ne 0 ]; then
@@ -59,6 +61,23 @@ chmod 755 "$DIRECTORIO/upload"
 
 echo "Directorio Chroot configurado correctamente."
 
+# Configurar almacenamiento de claves públicas
+mkdir -p "$CLAVES"
+chmod 755 "$CLAVES"
+
+# Crear archivo de claves si no existe
+if [ ! -f "$CLAVES/$USUARIO" ]; then
+    touch "$CLAVES/$USUARIO"
+    echo "Archivo de claves creado para $USUARIO."
+else
+    echo "El archivo de claves de $USUARIO ya existe."
+fi
+
+chown root:root "$CLAVES/$USUARIO"
+chmod 644 "$CLAVES/$USUARIO"
+
+echo "Ubicación de claves: $CLAVES/$USUARIO"
+
 # Configurar SSH para SFTP
 if grep -q "^Match Group $GRUPO$" "$ARCHIVO"; then
     echo "La configuración SFTP ya existe."
@@ -72,6 +91,9 @@ Match Group $GRUPO
     X11Forwarding no
     AllowTcpForwarding no
     ForceCommand internal-sftp
+    PubkeyAuthentication yes
+    AuthorizedKeysFile /etc/ssh/authorized_keys/%u
+    PasswordAuthentication no
 EOF
 
     echo "Configuración SFTP agregada a $ARCHIVO."
@@ -86,13 +108,3 @@ else
     echo "Restaure el archivo de respaldo si es necesario."
     exit 1
 fi
-
-# Mostrar información
-echo ""
-echo "========== INFORMACIÓN =========="
-echo "Grupo: $GRUPO"
-echo "GID: $(getent group "$GRUPO" | cut -d: -f3)"
-echo "Usuario: $USUARIO"
-echo "UID: $(id -u "$USUARIO")"
-echo "Grupos del usuario: $(id -nG "$USUARIO")"
-echo "================================="

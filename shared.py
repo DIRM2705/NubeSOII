@@ -56,6 +56,10 @@ class GRPCChannelMannager:
             print(e)
             return None
         
+    def multicast(self, group : list[str], method_name : str, request):
+        futuros = [self._executor.submit(self.call_srv, method_name, request, ip) for ip in group]
+        return [futuro.result() for futuro in as_completed(futuros)]
+        
     def broadcast(self, method_name : str, request) -> tuple[str, any]:
         futuros = [self._executor.submit(self.call_srv, method_name, request, ip) for ip in self._stubs.keys()]
         resultados = [futuro.result() for futuro in as_completed(futuros)]

@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x13server/server.proto\"!\n\x0cNotification\x12\x11\n\tmiddle_ip\x18\x01 \x01(\t\"8\n\x0cInfoResponse\x12\x13\n\x0bused_blocks\x18\x01 \x01(\x05\x12\x13\n\x0b\x66ree_blocks\x18\x02 \x01(\x05\"\x1f\n\x0b\x46ileRequest\x12\x10\n\x08\x66ilename\x18\x01 \x01(\t\"9\n\x15\x42locksDeletionRequest\x12\x10\n\x08\x66ilename\x18\x01 \x01(\t\x12\x0e\n\x06\x62locks\x18\x02 \x03(\x05\"8\n\x10\x46ileInfoResponse\x12\x11\n\tmin_block\x18\x01 \x01(\x05\x12\x11\n\tmax_block\x18\x02 \x01(\x05\"/\n\x16\x42locksDeletionResponse\x12\x15\n\rremain_blocks\x18\x01 \x01(\x05\x32\xaa\x01\n\x0eNotifyMainServ\x12&\n\x06notify\x12\r.Notification\x1a\r.InfoResponse\x12\x30\n\rget_file_info\x12\x0c.FileRequest\x1a\x11.FileInfoResponse\x12>\n\x0b\x64\x65lete_file\x12\x16.BlocksDeletionRequest\x1a\x17.BlocksDeletionResponseb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x13server/server.proto\"!\n\x0cNotification\x12\x11\n\tmiddle_ip\x18\x01 \x01(\t\"8\n\x0cInfoResponse\x12\x13\n\x0bused_blocks\x18\x01 \x01(\x05\x12\x13\n\x0b\x66ree_blocks\x18\x02 \x01(\x05\"\x1f\n\x0b\x46ileRequest\x12\x10\n\x08\x66ilename\x18\x01 \x01(\t\"9\n\x15\x42locksDeletionRequest\x12\x10\n\x08\x66ilename\x18\x01 \x01(\t\x12\x0e\n\x06\x62locks\x18\x02 \x03(\x05\"8\n\x10\x46ileInfoResponse\x12\x11\n\tmin_block\x18\x01 \x01(\x05\x12\x11\n\tmax_block\x18\x02 \x01(\x05\"c\n\x16\x42locksDeletionResponse\x12\x15\n\rremain_blocks\x18\x01 \x01(\x05\x12\x1c\n\x14previous_free_blocks\x18\x02 \x01(\x05\x12\x14\n\x0ctotal_blocks\x18\x03 \x01(\x05\x32\xaa\x01\n\x0eNotifyMainServ\x12&\n\x06notify\x12\r.Notification\x1a\r.InfoResponse\x12\x30\n\rget_file_info\x12\x0c.FileRequest\x1a\x11.FileInfoResponse\x12>\n\x0b\x64\x65lete_file\x12\x16.BlocksDeletionRequest\x1a\x17.BlocksDeletionResponseb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -42,7 +42,7 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_FILEINFORESPONSE']._serialized_start=208
   _globals['_FILEINFORESPONSE']._serialized_end=264
   _globals['_BLOCKSDELETIONRESPONSE']._serialized_start=266
-  _globals['_BLOCKSDELETIONRESPONSE']._serialized_end=313
-  _globals['_NOTIFYMAINSERV']._serialized_start=316
-  _globals['_NOTIFYMAINSERV']._serialized_end=486
+  _globals['_BLOCKSDELETIONRESPONSE']._serialized_end=365
+  _globals['_NOTIFYMAINSERV']._serialized_start=368
+  _globals['_NOTIFYMAINSERV']._serialized_end=538
 # @@protoc_insertion_point(module_scope)

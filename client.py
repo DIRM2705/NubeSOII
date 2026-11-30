@@ -50,6 +50,7 @@ dns_channel = grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.g
 dns_stub = DomainNameServiceStub(dns_channel)
 
 host_channel = None
+auth_channel = None
 fs_stub = None
 auth_stub = None
 
@@ -94,6 +95,7 @@ def authenticate():
 
 def update_host():
     global host_channel
+    global auth_channel
     global fs_stub
     global auth_stub
     
@@ -102,9 +104,11 @@ def update_host():
         host_channel.close()
     host_services = dns_stub.get_known_services(KnownServicesRequest(get_first = True))    
         
-    host_channel = grpc.insecure_channel(host_services[0])
+    ip = host_services[0].split(":")[0]
+    host_channel = grpc.insecure_channel(ip + ":5050")
+    auth_channel = grpc.insecure_channel(ip + "501")
     fs_stub = FileServiceStub(host_channel)
-    auth_stub = AuthenticationServiceStub(host_channel)
+    auth_stub = AuthenticationServiceStub(auth_channel)
     
 class SFTPTransactionDaemon:
     _UPLOAD_TRANSACTION = 0
@@ -154,7 +158,6 @@ class SFTPTransactionDaemon:
         if self._transport is None:
             raise paramiko.SSHException("Error en la conexión sftp")
         
-<<<<<<< Updated upstream
         self._transport.banner_timeout = TIMEOUT
         self._transport.auth_timeout = TIMEOUT
         
@@ -162,16 +165,6 @@ class SFTPTransactionDaemon:
             print("El cliente no se ha autenticado")
             return
             
-=======
-        self._transport.banner_timeout = 5
-        self._transport.auth_timeout = 5
-            
-        private_key = paramiko.Ed25519Key.from_private_key_file(
-            PRIVATE_KEY_FILE
-        )
-        
-        #Intercambio de banner, negociacion KEX y autenticacion   
->>>>>>> Stashed changes
         self._transport.connect(username=USER, pkey=private_key)
             
         self._sftp = paramiko.SFTPClient.from_transport(self._transport)
@@ -252,6 +245,8 @@ def upload(archivo : Path, dest : str):
         _, not_done = wait(threads, return_when="FIRST_EXCEPTION")
         if len(not_done) > 0: #Algún hilo falló
             print("La carga de archivos falló, intente de nuevo más tarde")
+        
+        
             
     except grpc.RpcError as e:
         if e.code() == grpc.StatusCode.DEADLINE_EXCEEDED:

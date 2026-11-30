@@ -33,6 +33,8 @@ message FileInfoResponse
 message BlocksDeletionResponse
 {
     int32 remain_blocks = 1;
+    int32 previous_free_blocks = 2;
+    int32 total_blocks = 3;
 }
 
 service NotifyMainServ

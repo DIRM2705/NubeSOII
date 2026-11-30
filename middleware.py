@@ -23,7 +23,7 @@ DIRTY_FILE = 1
 
 File_table = {} # {filename: [total_blocks_file, dirty_bit, [ip_srvs]]} -> Debe ser persistida en memoria
 file_table_lock = Lock()
-known_servs = None #Se inicializa en StorageDaemon
+known_servs = None
 
 total_free_blocks = 0 # No olvidar decrementar
 total_free_blocks_lock = Lock()

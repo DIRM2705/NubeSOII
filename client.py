@@ -154,6 +154,7 @@ class SFTPTransactionDaemon:
         if self._transport is None:
             raise paramiko.SSHException("Error en la conexión sftp")
         
+<<<<<<< Updated upstream
         self._transport.banner_timeout = TIMEOUT
         self._transport.auth_timeout = TIMEOUT
         
@@ -161,6 +162,16 @@ class SFTPTransactionDaemon:
             print("El cliente no se ha autenticado")
             return
             
+=======
+        self._transport.banner_timeout = 5
+        self._transport.auth_timeout = 5
+            
+        private_key = paramiko.Ed25519Key.from_private_key_file(
+            PRIVATE_KEY_FILE
+        )
+        
+        #Intercambio de banner, negociacion KEX y autenticacion   
+>>>>>>> Stashed changes
         self._transport.connect(username=USER, pkey=private_key)
             
         self._sftp = paramiko.SFTPClient.from_transport(self._transport)

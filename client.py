@@ -2,8 +2,8 @@ from pathlib import Path
 import grpc
 from protos.middleware.fileservice_pb2_grpc import FileServiceStub
 from protos.middleware.fileservice_pb2 import UploadRequest, FileRequest
-from protos.middleware.authservice_pb2_grpc import AuthServiceStub
-from protos.middleware.authservice_pb2 import AuthRequest
+from protos.middleware.authservice_pb2_grpc import AuthenticationServiceStub
+from protos.middleware.authservice_pb2 import AuthenticationRequest
 from protos.dns.dns_pb2_grpc import DomainNameServiceStub
 from protos.dns.dns_pb2 import KnownServicesRequest, ServerRequest
 import paramiko
@@ -14,9 +14,10 @@ from shared import UploadCodes
 import socket
 from concurrent.futures import ThreadPoolExecutor, wait
 import configparser
-from criptography.hazmat.primitives.asymetric import ed25519
-from criptography.hazmat.primitives import serialization
-config = configparser.ConfigParser
+from cryptography.hazmat.primitives.asymmetric import ed25519
+from cryptography.hazmat.primitives import serialization
+
+config = configparser.ConfigParser()
 config.read('client.config')
 
 
@@ -43,7 +44,7 @@ def particionar_archivo(archivo : Path, tamano_bloque : int) -> tuple[int, list[
 load_dotenv()
 USER = "usr1"
 private_key = None
-daemon_pool = ThreadPoolExecutor(max_workers=config['Connections']['max_workers'])
+daemon_pool = ThreadPoolExecutor(max_workers=config['Connections'].getint('max_workers'))
 
 dns_channel = grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.get("DNS_PORT")}")
 dns_stub = DomainNameServiceStub(dns_channel)
@@ -57,13 +58,13 @@ PRIVATE_KEY_FILE = Path("./nube_key")
 def authenticate():
     global private_key
     if not PRIVATE_KEY_FILE.exists() or not PRIVATE_KEY_FILE.is_file():
-        private_key = ed25519.ED25519PrivateKey.generate()
+        private_key = ed25519.Ed25519PrivateKey.generate()
         public_key = private_key.public_key()
         
         private_pem = private_key.private_bytes(
             encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.PCKS8,
-            encription_algorithm=serialization.NoEncryption()
+            format=serialization.PrivateFormat.PKCS8,
+            encryption_algorithm=serialization.NoEncryption()
         )
         
         public_pem = public_key.public_bytes(
@@ -77,12 +78,19 @@ def authenticate():
         with open(PRIVATE_KEY_FILE.name + ".pub", "wb") as f:
             f.write(public_pem)
             
-        if not auth_stub:
-            print("No se ha conectado con el servicio, por favor espere")
-            update_host()
-            return
+    else:
+        with open(PRIVATE_KEY_FILE, "r") as f:
+            private_key = f.read()
+                    
+        with open(PRIVATE_KEY_FILE.name + ".pub", "r") as f:
+            public_key = f.read()
+            
+    if not auth_stub:
+        print("No se ha conectado con el servicio, por favor espere")
+        update_host()
+        return
         
-        auth_stub.auth(AuthRequest(user = USER, pub_key = public_pem))
+    auth_stub.auth(AuthenticationRequest(user = USER, pub_key = public_pem))
 
 def update_host():
     global host_channel
@@ -96,7 +104,7 @@ def update_host():
         
     host_channel = grpc.insecure_channel(host_services[0])
     fs_stub = FileServiceStub(host_channel)
-    auth_stub = AuthServiceStub(host_channel)
+    auth_stub = AuthenticationServiceStub(host_channel)
     
 class SFTPTransactionDaemon:
     _UPLOAD_TRANSACTION = 0
@@ -112,6 +120,9 @@ class SFTPTransactionDaemon:
     def run(self, blocks : list[BytesIO], initial_idx : int, base_filename : str):
         try:
             self._open_sftp_channel()
+        except paramiko.AuthenticationException:
+            print("Error de autenticación")
+            authenticate()
         except Exception as e:
             print(f"Ocurrió un error {e}")
             return #Obtenemos luego un nuevo servidor
@@ -157,7 +168,9 @@ class SFTPTransactionDaemon:
         if self._sftp is None:
             raise paramiko.SSHException("Error en la conexión sftp")
             
-        self._sftp.get_channel().timeout = TIMEOUT
+        channel = self._sftp.get_channel()
+        channel.timeout = TIMEOUT
+        return channel
                 
         
     def retry(self, block : BytesIO, filename : str):
@@ -278,6 +291,7 @@ def delete(archivo : Path):
             return
             
 if __name__ == "__main__":
+    authenticate()
     update_host()
     archivo = Path("prueba.txt")
     dest = "upload"

@@ -1,5 +1,3 @@
-# El arreglo 'ip_srvs' para cada archivo se actualiza bajo demanda
-
 from protos.middleware.fileservice_pb2_grpc import FileServiceServicer, add_FileServiceServicer_to_server
 from protos.middleware.fileservice_pb2 import UploadResponse, DownloadResponse, NodeData
 from protos.dns.dns_pb2 import ServerRequest, KnownServicesRequest
@@ -73,10 +71,10 @@ class FileService(FileServiceServicer):
 		global total_free_blocks
 		filename = request.nombre_archivo
 		file_size = request.tam_archivo
-		clave = request.clave
 		
 		exist = UploadCodes._ABSENT_FILE.value
 		needed_blocks = ceil(file_size / BLOCK_SIZE)
+		
 		dist_nodes = []
 		with file_table_lock:
 			file_status = File_table.get(filename, [0,0, []]) # TODO
@@ -84,21 +82,25 @@ class FileService(FileServiceServicer):
 				return UploadResponse(ack=UploadCodes._IN_USE.value, nodes=[])
 			File_table[filename][1] = DIRTY_FILE
 		
-		global tree_block
 		if file_status[0] != 0: #El archivo existe porque tiene bloques
+			results = known_servs.multicast(file_status[-1], "get_file_info", FileRequest(filename=filename))
 			if needed_blocks < file_status[0]:
-				# Hacer broadcast a todos los servidores para eliminar bloques que ya no se necesitan
-				blocks_to_delete = [i for i in range(needed_blocks, file_status[0] + 1)]
-				message = BlocksDeletionRequest(filename = Path(filename).stem, blocks = blocks_to_delete)
-				returns = known_servs.broadcast("delete_file", message)			
 				exist = UploadCodes._PRESENT_FILE.value #
-				
-				for ip, remain_blocks in returns:
-					if remain_blocks > 0:
-						tree_block.remove(,(total_blocks, ip))
-						
-							if srv_addr == ip:
-								heappush_max(heap_block, (remain_blocks, free_blocks+used_blocks-remain_blocks, srv_addr))
+				freed_blocks = 0
+				for ip, resp in results:
+					i = len(chunk_list)-1
+					while i > -1:
+						if needed_blocks <= resp.chunk_list[i].max:
+							break
+						freed_blocks += resp.chunk_list[i].max - resp.chunk_list[i].min + 1
+						i -= 1
+					freed_blocks += resp.chunk_list[i].max - needed_blocks
+					resp.chunk_list[i].max = needed_blocks
+					try:
+						tree_block.remove(resp.remain_blocks,(resp.total_blocks, ip))
+					finally:
+						if remain_blocks > 0:
+							tree_block.insert(freed_blocks, (resp.total_blocks, ip))	
 			else:
 				# Falta condicion para cuando se expanda el archivo existente
 				needed_blocks -= file_status[0]	

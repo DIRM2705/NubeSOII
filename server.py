@@ -1,16 +1,14 @@
 from protos.dns.dns_pb2_grpc import DomainNameServiceStub
 from protos.dns.dns_pb2 import ServerRequest
 from protos.server.server_pb2_grpc import NotifyMainServServicer, add_NotifyMainServServicer_to_server
-from protos.server.server_pb2 import InfoResponse, FileInfoResponse, BlocksDeletionResponse
+from protos.server.server_pb2 import InfoResponse, FileInfoResponse, BlocksDeletionResponse, ChunkMsg, CommitResponse
 from concurrent import futures
 import grpc
 import os
 import socket
 from dotenv import load_dotenv
 from threading import Thread, Lock
-import time
 import configparser
-from google.protobuf.empty_pb2 import Empty
 from pathlib import Path
 from queue import Queue
 from watchdog.observers import Observer
@@ -24,23 +22,94 @@ config.read("server.config")
 total_blocks = config['Filesystem'].getint('size') // BLOCK_SIZE
 used_blocks = 0
 file_table_lock = Lock()
-file_table = {} # {filename: [min_block, max_block]}
+file_table = {} # {filename: [chunks]}
+
+class Chunk:
+    def __init__(self, initial_value : int):
+         self.min = initial_value
+         self.max = initial_value
+         
+    def merge(self, other : 'Chunk'):
+        assert self.min - 1 == other.max or self.max + 1 == other.min
+        
+        #Unión por la derecha p.ej other = [0, 1] self = [2, 3]
+        if self.min > other.max:
+            self.min = other.min
+        else: #Union por la izquierda
+            self.max = other.max
+            
+    def fit(self, value : int) -> bool: #Intenta meter el valor
+        if value == self.min -1: #Alarga el rango inferior
+            self.min -= 1
+            return True
+        elif value == self.max + 1: #Alarga el rango superior
+            self.max += 1
+            return True
+        else:
+            return value >= self.min and value <= self.max
+        
+    def range(self):
+        return self.max - self.min
+
+def binary_search(value : int, chunks : list[Chunk]) -> tuple[bool, int]:
+    lo = 0
+    high = len(chunks) - 1
+    mid = (lo + high) // 2
+    
+    while high >= lo:
+        if chunks[mid].fit(value):
+            #Unir a la derecha o izquierda
+            if mid + 1 < len(chunks) and chunks[mid].max + 1 == chunks[mid + 1].min:
+                chunks[mid].merge(chunks[mid + 1])
+                del chunks[mid + 1]
+            if mid > 0 and chunks[mid - 1].max + 1 == chunks[mid].min:
+                chunks[mid - 1].merge(chunks[mid])
+                del chunks[mid]
+            return True, mid
+        
+        if value < chunks[mid].min:
+            high = mid - 1
+        else:
+            lo = mid + 1
+            
+        mid = (lo + high) // 2
+    
+    #No se encontró ningún chunk   
+    return False, min
+
+def binary_fit(value : int, chunks : list):
+    found, insert_val = binary_search(value, chunks)
+    
+    if not found:
+        new_chunk = Chunk(value)
+        chunks.insert(insert_val, new_chunk)
+        
+def delete_from(value : int, chunks : list):
+    if value < chunks[0].min or value > chunks[-1].max:
+        return #Posiblemente ya se eliminó
+    
+    for i in range(len(chunks) - 1, -1, -1):
+        if value <= chunks[i].max:
+            used_blocks -= chunks[i].max - value
+            chunks[i].max = value
+        else:
+            used_blocks -= chunks[i].range()
+            del chunks[i]        
 
 class FileWatchdog(FileSystemEventHandler):
     event_queue = Queue()
     
     def on_closed(self, event):
         path = Path(event.src_path)
-        if path.suffix == ".swp": #No admite archivos temporales
+        if path.suffix == ".temp": #Se creó un archivo temporal
             return
         self.event_queue.put(("MODIFY", path))
             
     def on_deleted(self, event):
         path = Path(event.src_path)
-        if path.suffix == ".swp": #No admite archivos temporales
+        if path.suffix == ".temp": #Se eliminó un archivo temporal
             return
         self.event_queue.put(("DELETE", path))
-        
            
 class ConsistencyDaemon(Thread):
     def __init__(self):
@@ -49,7 +118,6 @@ class ConsistencyDaemon(Thread):
         self._watchdog = FileWatchdog()
     
     def _update_fs(self):
-        global used_blocks
         while True:
             #Extrae la siguiente operación
             operation, file = self._watchdog.event_queue.get()
@@ -59,35 +127,27 @@ class ConsistencyDaemon(Thread):
                 root_name = file.name.removesuffix("_"+num_block)
                 num_block = int(num_block)
                         
+                global used_blocks
                 with file_table_lock:
                     match operation:
                         case "MODIFY":
+                            used_blocks += 1
                             #El archivo ya había sido creado, es decir, solo se modificó
                             if root_name in file_table.keys():
-                                #Verifica si se añadió un nuevo bloque del archivo
-                                if file_table[root_name][1] < num_block:
-                                    file_table[root_name][1] = num_block
-                                    used_blocks += 1
+                                binary_fit(num_block, file_table[root_name])
                                 print(file_table)
                                 continue
                                                 
                             #El archivo no existía, entonces se crea
-                            file_table[root_name] = [num_block, num_block]
-                            used_blocks += 1
+                            file_table[root_name] = [Chunk(num_block)]
                             print(file_table)
                         case "DELETE":
-                            #Verifica si el número de bloque es menor que el mínimo o mayor que el máximo
+                            used_blocks -= 1
+                            delete_from(num_block)
                             
-                            #Solo había un bloque
-                            if file_table[root_name][0] == file_table[root_name][1]:
+                            #Se borró el archivo completo
+                            if len(file_table[root_name]) == 0:
                                 del file_table[root_name]
-                                used_blocks -= 1
-                            #Se borró el bloque máximo
-                            elif file_table[root_name][1] == num_block:
-                                used_blocks -= 1
-                                file_table[root_name][1] -= 1
-                            else:
-                                print("Pánico nos atacaaaan")
             finally:
                 self._watchdog.event_queue.task_done()
                 
@@ -143,8 +203,36 @@ class Notifier(NotifyMainServServicer):
         return InfoResponse(used_blocks = 0, free_blocks = total_blocks)
     
     def get_file_info(self, request, context):
-        constraints = file_table.get(request.filename, [-1, -1])
-        return FileInfoResponse(min_block = constraints[0], max_block = constraints[1])
+        with file_table_lock:
+            chunk_list = []
+            for chunk in file_table.get(request.filename, []):
+                chunk_list.append(ChunkMsg(min_block = chunk.min, max_block = chunk.max))
+                
+            free_blocks = total_blocks - used_blocks
+            
+        return FileInfoResponse(chunk_list = chunk_list, remain_blocks = free_blocks)
+    
+    def commit_File(self, request, context):
+        path = config['Filesystem']['blocks_path']
+
+        files = list(path.iterdir())
+
+        temps = {f.name[:-5] for f in files if f.is_file() and f.name.startswith(request.filename) and f.name.endswith(".temp")}
+
+        written_blocks = 0
+        
+        for f in files:
+            if not f.is_file() or not f.name.startswith(request.filename):
+                continue
+
+            if f.name.endswith(".temp"): #Renombra el temporal
+                written_blocks += 1
+                f.replace(f.with_suffix(""))
+            elif f.name not in temps:
+                f.unlink() #Elimina archivos sobrantes
+                
+        return CommitResponse(written_blocks = written_blocks)
+                        
      
     def delete_file(self, request, context):
         print(request.filename)

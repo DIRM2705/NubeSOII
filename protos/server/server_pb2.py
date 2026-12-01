@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x13server/server.proto\"!\n\x0cNotification\x12\x11\n\tmiddle_ip\x18\x01 \x01(\t\"8\n\x0cInfoResponse\x12\x13\n\x0bused_blocks\x18\x01 \x01(\x05\x12\x13\n\x0b\x66ree_blocks\x18\x02 \x01(\x05\"\x1f\n\x0b\x46ileRequest\x12\x10\n\x08\x66ilename\x18\x01 \x01(\t\"9\n\x15\x42locksDeletionRequest\x12\x10\n\x08\x66ilename\x18\x01 \x01(\t\x12\x0e\n\x06\x62locks\x18\x02 \x03(\x05\"8\n\x10\x46ileInfoResponse\x12\x11\n\tmin_block\x18\x01 \x01(\x05\x12\x11\n\tmax_block\x18\x02 \x01(\x05\"c\n\x16\x42locksDeletionResponse\x12\x15\n\rremain_blocks\x18\x01 \x01(\x05\x12\x1c\n\x14previous_free_blocks\x18\x02 \x01(\x05\x12\x14\n\x0ctotal_blocks\x18\x03 \x01(\x05\x32\xaa\x01\n\x0eNotifyMainServ\x12&\n\x06notify\x12\r.Notification\x1a\r.InfoResponse\x12\x30\n\rget_file_info\x12\x0c.FileRequest\x1a\x11.FileInfoResponse\x12>\n\x0b\x64\x65lete_file\x12\x16.BlocksDeletionRequest\x1a\x17.BlocksDeletionResponseb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x13server/server.proto\"!\n\x0cNotification\x12\x11\n\tmiddle_ip\x18\x01 \x01(\t\"8\n\x0cInfoResponse\x12\x13\n\x0bused_blocks\x18\x01 \x01(\x05\x12\x13\n\x0b\x66ree_blocks\x18\x02 \x01(\x05\"\x1f\n\x0b\x46ileRequest\x12\x10\n\x08\x66ilename\x18\x01 \x01(\t\"9\n\x15\x42locksDeletionRequest\x12\x10\n\x08\x66ilename\x18\x01 \x01(\t\x12\x0e\n\x06\x62locks\x18\x02 \x03(\x05\"0\n\x08\x43hunkMsg\x12\x11\n\tmin_block\x18\x01 \x01(\x05\x12\x11\n\tmax_block\x18\x02 \x01(\x05\"(\n\x0e\x43ommitResponse\x12\x16\n\x0ewritten_blocks\x18\x01 \x01(\x05\"H\n\x10\x46ileInfoResponse\x12\x1d\n\nchunk_list\x18\x01 \x03(\x0b\x32\t.ChunkMsg\x12\x15\n\rremain_blocks\x18\x02 \x01(\x05\"c\n\x16\x42locksDeletionResponse\x12\x15\n\rremain_blocks\x18\x01 \x01(\x05\x12\x1c\n\x14previous_free_blocks\x18\x02 \x01(\x05\x12\x14\n\x0ctotal_blocks\x18\x03 \x01(\x05\x32\xd8\x01\n\x0eNotifyMainServ\x12&\n\x06notify\x12\r.Notification\x1a\r.InfoResponse\x12\x30\n\rget_file_info\x12\x0c.FileRequest\x1a\x11.FileInfoResponse\x12>\n\x0b\x64\x65lete_file\x12\x16.BlocksDeletionRequest\x1a\x17.BlocksDeletionResponse\x12,\n\x0b\x63ommit_file\x12\x0c.FileRequest\x1a\x0f.CommitResponseb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -39,10 +39,14 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_FILEREQUEST']._serialized_end=147
   _globals['_BLOCKSDELETIONREQUEST']._serialized_start=149
   _globals['_BLOCKSDELETIONREQUEST']._serialized_end=206
-  _globals['_FILEINFORESPONSE']._serialized_start=208
-  _globals['_FILEINFORESPONSE']._serialized_end=264
-  _globals['_BLOCKSDELETIONRESPONSE']._serialized_start=266
-  _globals['_BLOCKSDELETIONRESPONSE']._serialized_end=365
-  _globals['_NOTIFYMAINSERV']._serialized_start=368
-  _globals['_NOTIFYMAINSERV']._serialized_end=538
+  _globals['_CHUNKMSG']._serialized_start=208
+  _globals['_CHUNKMSG']._serialized_end=256
+  _globals['_COMMITRESPONSE']._serialized_start=258
+  _globals['_COMMITRESPONSE']._serialized_end=298
+  _globals['_FILEINFORESPONSE']._serialized_start=300
+  _globals['_FILEINFORESPONSE']._serialized_end=372
+  _globals['_BLOCKSDELETIONRESPONSE']._serialized_start=374
+  _globals['_BLOCKSDELETIONRESPONSE']._serialized_end=473
+  _globals['_NOTIFYMAINSERV']._serialized_start=476
+  _globals['_NOTIFYMAINSERV']._serialized_end=692
 # @@protoc_insertion_point(module_scope)

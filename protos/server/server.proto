@@ -24,10 +24,21 @@ message BlocksDeletionRequest
     repeated int32 blocks = 2;
 }
 
-message FileInfoResponse
+message ChunkMsg
 {
     int32 min_block = 1;
     int32 max_block = 2;
+}
+
+message CommitResponse
+{
+    int32 written_blocks = 1;
+}
+
+message FileInfoResponse
+{
+    repeated ChunkMsg chunk_list = 1;
+    int32 remain_blocks = 2;
 }
 
 message BlocksDeletionResponse
@@ -42,4 +53,5 @@ service NotifyMainServ
     rpc notify(Notification) returns (InfoResponse);
     rpc get_file_info(FileRequest) returns (FileInfoResponse);
     rpc delete_file(BlocksDeletionRequest) returns (BlocksDeletionResponse);
+    rpc commit_file(FileRequest) returns (CommitResponse);
 }

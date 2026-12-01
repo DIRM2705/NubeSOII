@@ -1,7 +1,7 @@
 from protos.dns.dns_pb2_grpc import DomainNameServiceStub
 from protos.dns.dns_pb2 import ServerRequest
 from protos.server.server_pb2_grpc import NotifyMainServServicer, add_NotifyMainServServicer_to_server
-from protos.server.server_pb2 import InfoResponse, FileInfoResponse, BlocksDeletionResponse, ChunkMsg, CommitResponse
+from protos.server.server_pb2 import InfoResponse, FileInfoResponse, BlocksDeletionResponse, ChunkMsg, OverwritingResponse
 from concurrent import futures
 import grpc
 import os
@@ -212,7 +212,10 @@ class Notifier(NotifyMainServServicer):
             
         return FileInfoResponse(chunk_list = chunk_list, remain_blocks = free_blocks)
     
-    def commit_File(self, request, context):
+    def commit_file(self, request, context):
+        if request.filename not in file_table.keys():
+            return
+        
         path = config['Filesystem']['blocks_path']
 
         files = list(path.iterdir())
@@ -231,11 +234,24 @@ class Notifier(NotifyMainServServicer):
             elif f.name not in temps:
                 f.unlink() #Elimina archivos sobrantes
                 
-        return CommitResponse(written_blocks = written_blocks)
-                        
-     
+        return OverwritingResponse(written_blocks = written_blocks)
+    
+    def rollback_file(self, request, context):
+        if request.filename not in file_table.keys():
+            return
+        
+        path = Path(config['Filesystem']['blocks_path'])
+        
+        #Elimina los temporales
+        written_blocks = 0
+        for f in path.iterdir():
+            if f.is_file() and f.name.startwith(request.filename) and f.name.endswith(".temp"):
+                f.unlink()
+                written_blocks += 1
+                
+        return OverwritingResponse(writen_blocks = written_blocks)
+        
     def delete_file(self, request, context):
-        print(request.filename)
         if request.filename not in file_table.keys():
             return
         

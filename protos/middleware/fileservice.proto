@@ -25,10 +25,16 @@ message NodeData
     int32 nblocks_to_use = 2;
 }
 
+message AllocationData
+{
+    string srv_addr = 1;
+    int32 min = 2;
+    int32 max = 3;
+}
+
 message DownloadResponse
 {
-    repeated NodeData nodes = 1;
-    int32 num_bloques = 2;
+    repeated AllocationData chunks;
 }
 
 message ConfirmUploadRequest

@@ -64,11 +64,13 @@ El diseño del sistema de almacenamiento contempla 4 módulos esenciales
 
 La comunicación, mostrada en la \textbf{Fig. \ref{fig:arquitectura-nube}},  se lleva a cabo de la siguiente manera:
 
-El cliente se autentica mandando una clave pública al middleware para un intercambio de claves usando ed25519 con los servidores de almacenamiento. Además, cuando lo requiera envía solicitudes para cargar y descargar archivos. En ambos casos, el servidor le retorna las direcciones de los servidores necesarias junto con los bloques libres o los bloques con la información del archivo respectivamente, esto le permite a los clientes hacer el intercambio de archivos de manera directa aprovechando el protocolo \textbf{sftp}.
+El cliente se autentica mandando una clave pública al middleware para un intercambio de claves usando ed25519 con los servidores de almacenamiento. Además, cuando lo requiera, envía solicitudes para cargar y descargar archivos. En ambos casos, el servidor le retorna las direcciones de los servidores necesarias junto con los bloques libres o los bloques con la información del archivo respectivamente, esto le permite a los clientes hacer el intercambio de archivos de manera directa aprovechando el protocolo \textbf{sftp}.
+
+Para robustecer el sistema, los clientes nunca sobreescriben los datos que se encuentran en el servidor. Siempre se escriben los cambios de los archivos en bloques libres del servidor como archivos temporales. (\textbf{IDEA:} Para esto, cada servidor siempre reserva una cantidad de bloques para sobreescritura, esta cantidad de bloques debe ser de, al menos, el 20\% de su capacidad de escritura)
 
 Hay dos operaciones más que ocurren de cliente a middleware: la confirmación y la eliminación. En la primera, el cliente confirma que recibió o envió los bloques del archivo y los servidores que contestaron la petición sftp correctamente. En caso de que algún bloque no completara su transacción, el middleware puede asignar nuevas direcciones para cumplir la transacción. En la operación para eliminar, el cliente envía la solicitud de un archivo y el middleware gestiona la eliminación de los bloques y replicas directamente con los servidores. En este caso, no existe comunicación sftp entre clientes y servidores de archivos.
  
-(\textbf{IDEA:} El middleware se comunica de más maneras con los servidores de almacenamiento, después de la confirmación de una transacción de eliminación o subida, solicita a los servidores involucrados su nuevo número de bloques libres para contrastar con la información que mantiene de manera interna)
+El middleware se comunica de más maneras con los servidores de almacenamiento, después de la confirmación de una transacción de carga, se envía una solicitud a los servidores que les informa que pueden sobreescribir los archivos originales. Además, cada servidor retorna su nuevo número de bloques libres para contrastar con la información que mantiene de manera interna el middleware.
 
 (\textbf{IDEA:} Los servidores también pueden comunicarse con el middleware para enviar una señal de \textit{rollback} en caso de que una subida no se haya completado por desconexión con el cliente)
 
@@ -167,7 +169,8 @@ Para la carga y descarga se creó un \textit{pool} de hilos con número de traba
 \node[proc, below=of c3]  (c4) {Carga por sftp en paralelo};
 \node[dec,  below=of c4]  (cd1) {¿Se subieron todos los archivos?};
 \node[proc, below=1.2cm of cd1] (c5) {Actualizar bloques ocupados en el middleware};
-\node[term, below=of c5]  (c6) {Fin};
+\node[proc, below=of c5]  (c5b) {Persistir archivos temporales};
+\node[term, below=of c5b] (c6) {Fin};
 \node[dec,  right=1.2cm of cd1] (cd2) {¿Hay espacio en otro servidor activo?};
 \node[proc] (cs) at (cd2 |- c4) {Enviar bloques libres desde otro servidor activo};
 \node[proc, below=1.2cm of cd2] (c7) {Rollback};
@@ -178,7 +181,8 @@ Para la carga y descarga se creó un \textit{pool} de hilos con número de traba
 \draw[flecha] (c3) -- (c4);
 \draw[flecha] (c4) -- (cd1);
 \draw[flecha] (cd1.south) -- node[lab, pos=0.4] {Sí} (c5.north);
-\draw[flecha] (c5) -- (c6);
+\draw[flecha] (c5) -- (c5b);
+\draw[flecha] (c5b) -- (c6);
 \draw[flecha] (cd1.east) -- node[lab, pos=0.5] {No} (cd2.west);
 \draw[flecha] (cd2.north) -- node[lab, pos=0.5] {Sí} (cs.south);
 \draw[flecha] (cs.west) -- (c4.east);
@@ -266,11 +270,13 @@ La función principal del orquestador es mantener una tabla de directorios para 
 \label{fig:tabla-hash}
 \end{figure}
 
-El manejo de archivos distribuidos requiere que a cada servidor incluyendo las réplicas, se le asigne un \textbf{chunk} de datos, que representan un rango de índices de bloques. De esta manera, un servidor siempre contendrá bloques contiguos lo que facilita la gestión tanto en la carga como en la descarga.
+El manejo de archivos distribuidos requiere que a cada servidor incluyendo las réplicas, se les asignen \textbf{chunks} de datos, cada chunk representa un rango de índices de bloques contiguos. De esta manera, un servidor siempre contendrá segmentos adyacentes de datos lo que facilita la gestión tanto en la carga como en la descarga.
 
-Al subir un archivo (\textbf{Fig. \ref{fig:gestion-carga}}), se revisa si ya había sido modificado o será creado. La creación se realiza tomando los $n$ bloques necesarios para escribir el archivo usando el algoritmo \textbf{\textit{worst fit}}. Es decir, se busca el servidor con más bloques libres para colocar ahí el archivo. En caso de que el archivo que se sube sea una modificacón, es necesario verificar si el bit \textit{dirty} está encendido, en cuyo caso se devuelve un código de error \textbf{IN\_USE} que le avisa al cliente que su carga no puede ser procesada pues el archivo está siendo sobreescrito por alguien más. 
+Al subir un archivo (\textbf{Fig. \ref{fig:gestion-carga}}), se revisa si ya había sido modificado o será creado. La creación se realiza tomando los $n$ bloques necesarios para escribir el archivo usando el algoritmo \textbf{\textit{worst fit}}. Es decir, se busca el servidor con más bloques libres para colocar ahí el archivo.
 
-Posteriormente, se verifica si el tamaño en bloques de la nueva carga varía con respecto a la presente en memoria. Si la nueva carga tiene menos bloques, se avisa a los servidores que contengan los bloques inválidos para que los eliminen. Por el contrario, si se requieren bloques extra, se aplica el algoritmo \textit{worst fit} nuevamente para obtener nuevos bloques.
+En caso de que el archivo que se sube sea una modificacón, es necesario verificar si el bit \textit{dirty} está encendido, en cuyo caso se devuelve un código de error \textbf{IN\_USE} que le avisa al cliente que su carga no puede ser procesada pues el archivo está siendo sobreescrito por alguien más. Posteriormente, se verifica que los servidores que tienen los chunks asignados respondan y se actualiza el número de bloques sí el archivo creció o disminuyó en tamaño. Si se requirieran bloques extra, se aplica el algoritmo \textit{worst fit} nuevamente para obtener nuevos bloques.
+
+Una vez que se le entregan al cliente los bloques, se programa una tarea en $t = num\_bloques \times BLOCK$\_$TIMEOUT$ segundos, dónde $BLOCK$\_$TIMEOUT$ es un parámetro configurable desde middleware.config. Esta tarea se cancela cuando el cliente manda la solicitud de \textit{commit} en el flujo ideal. En caso de que esta tarea logre ejecutarse, significa que el cliente no subió el archivo correctamente. Entonces, se produce un \textit{rollback}.
 
 La descarga (\textbf{Fig. \ref{fig:gestion-descarga}}) realiza un proceso análogo a la carga. Verificando primero que el archivo exista y esté en estado \textit{clean}, para ubicar los servidores que contienen los bloques del archivo. El middleware responde al cliente con las direcciones de los servidores y los \textit{chunk} que contienen.
 
@@ -286,41 +292,48 @@ La descarga (\textbf{Fig. \ref{fig:gestion-descarga}}) realiza un proceso análo
     lab/.style={font=\scriptsize\bfseries, fill=white, inner sep=1pt}
 }
 
-%% ===================== GESTIÓN DE LA CARGA =====================
-% Si la figura queda muy grande para la página, envuélvela en
-% \resizebox{\textwidth}{!}{...} o usa \scalebox{0.8}{...}
+% Usa los estilos term, proc, dec, flecha y lab definidos con \tikzset.
+% Si la figura queda muy grande, envuélvela en \resizebox{\textwidth}{!}{...} o usa \scalebox{0.85}{...}
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}[font=\footnotesize, node distance=0.6cm and 1.2cm]
 
-\node[term]                       (u1)  {Solicitud de carga};
-\node[proc, below=of u1]          (u2)  {Calcular bloques necesarios};
-\node[dec,  below=of u2]          (u3)  {¿Bit \textit{dirty}\\encendido?};
-\node[proc, right=of u3]          (u4)  {Responder \texttt{IN\_USE}};
-\node[term, below=of u4]          (u4f) {Fin};
-\node[proc, below=0.9cm of u3]    (u5)  {Encender bit \textit{dirty}};
-\node[dec,  below=0.9cm of u5]    (u6)  {¿El archivo ya existe?};
-\node[dec,  right=of u6]          (u7)  {¿Necesita menos bloques que los actuales?};
-\node[proc, below=0.9cm of u7]    (u8)  {Broadcast a los servidores para eliminar los bloques sobrantes};
-\node[proc, below=of u8]          (u9)  {Actualizar bloques libres en el heap};
-\node[proc, right=of u8]          (u10) {Restar los bloques existentes (solo bloques extra)};
-\node[proc, yshift=-2cm] (u11) at (u6 |- u9) {Asignar bloques con \textit{worst fit}};
-\node[proc, below=of u11]         (u12) {Responder al cliente con los servidores y \textit{chunks} asignados};
-\node[term, below=of u12]         (u13) {Fin};
+% --- Solicitud y verificación de existencia ---
+\node[term]                     (u1)  {Solicitud de carga};
+\node[proc, below=of u1]        (u2)  {Calcular bloques necesarios};
+\node[dec,  below=of u2]        (u6)  {¿El archivo ya existe?};
 
+% --- Modificación de un archivo existente (columna derecha) ---
+\node[dec,  right=of u6]        (u3)  {¿Bit \textit{dirty}\\encendido?};
+\node[proc, right=of u3]        (u4)  {Responder \texttt{IN\_USE}};
+\node[term, below=of u4]        (u4f) {Fin};
+\node[proc, below=0.9cm of u3]  (u5)  {Encender bit \textit{dirty}};
+\node[dec,  below=0.9cm of u5]  (u7)  {¿Requiere bloques extra?};
+\node[dec,  below=0.9cm of u7]  (u8)  {¿Necesita menos bloques que los actuales?};
+\node[proc, below=0.9cm of u8]  (u9)  {Actualizar bloques en el middleware};
+
+% --- Creación / bloques extra y respuesta (columna izquierda) ---
+\node[proc] (u11) at (u6 |- u7) {Asignar bloques con \textit{worst fit}\\(servidor con más bloques libres)};
+\node[proc] (u12) at (u6 |- u9) {Responder al cliente con los servidores y \textit{chunks} asignados};
+\node[term, below=of u12]       (u13) {Fin};
+
+% --- Flechas ---
 \draw[flecha] (u1) -- (u2);
-\draw[flecha] (u2) -- (u3);
+\draw[flecha] (u2) -- (u6);
+\draw[flecha] (u6.east) -- node[lab, above] {Sí} (u3.west);
+\draw[flecha] (u6.south) -- node[lab, pos=0.15] {No} (u11.north);
+
 \draw[flecha] (u3.east) -- node[lab, above] {Sí} (u4.west);
 \draw[flecha] (u4) -- (u4f);
 \draw[flecha] (u3.south) -- node[lab, pos=0.4] {No} (u5.north);
-\draw[flecha] (u5) -- (u6);
-\draw[flecha] (u6.east) -- node[lab, above] {Sí} (u7.west);
-\draw[flecha] (u6.south) -- node[lab, pos=0.15] {No} (u11.north);
-\draw[flecha] (u7.south) -- node[lab, pos=0.4] {Sí} (u8.north);
-\draw[flecha] (u7.east) -| node[lab, pos=0.25, above] {No} (u10.north);
-\draw[flecha] (u8) -- (u9);
-\draw[flecha] (u9.south) |- (u11.east);
-\draw[flecha] (u10.south) |- (u11.east);
+\draw[flecha] (u5) -- (u7);
+
+\draw[flecha] (u7.west) -- node[lab, above] {Sí} (u11.east);
+\draw[flecha] (u7.south) -- node[lab, pos=0.4] {No} (u8.north);
+\draw[flecha] (u8.south) -- node[lab, pos=0.4] {Sí} (u9.north);
+\draw[flecha] (u8.west) -| node[lab, pos=0.25, above] {No} (u12.north);
+\draw[flecha] (u9.west) -- (u12.east);
+
 \draw[flecha] (u11) -- (u12);
 \draw[flecha] (u12) -- (u13);
 
@@ -466,9 +479,7 @@ Otro punto crucial en el diseño es el orquestador poseido (ayudaaa dejó sin lu
 \label{fig:topologia-anillo}
 \end{figure}
 
-Cada servidor cuenta con un \textbf{demonio \textit{watchdog}} que espera la modificación de archivos en su carpeta sftp. Cada vez que se completa una escritura o una eliminación, lanza un evento que le permite actualizar su tabla de archivos. A diferencia de la tabla de directorios del middleware, la tabla de archivos asocia cada nombre de archivo con su chunk (bloque mínimo y bloque máximo) de servidor.
-
-(\textbf{IDEA:} El servidor recibe desde el middleware una llamada para verificar que los bloques libres que tiene registrados coinciden y, que pueda reservarse espacio suficiente antes de una subida. El servidor almacena espacio hasta por un tiempo determinado en el archivo server.config, si en este tiempo el demonio \textit{watchdog} no llamó al evento de modificación para el archivo, se envía un error al middleware para realizar un rollback)
+Cada servidor cuenta con un \textbf{demonio \textit{watchdog}} que espera la modificación de archivos no temporales en su carpeta sftp. Cada vez que se completa una escritura o una eliminación de un archivo \textit{permanente}, lanza un evento que le permite actualizar su tabla de archivos. A diferencia de la tabla de directorios del middleware, la tabla de archivos asocia cada nombre de archivo con los chunks que almacena el servidor.
 
 \subsection{Arquitectura del DNS}
 
@@ -504,6 +515,15 @@ blocks_path = /srv/sftp/usr1/upload
 auto_cancel = 10
 \end{lstlisting}
 
+\begin{lstlisting}[language=INI,caption={\textbf{middleware.config}}]
+[Connections]
+fs_workers = 8
+auth_workers = 2
+
+[Timeout]
+block_timeout = 5
+\end{lstlisting}
+
 \begin{lstlisting}[language=INI,caption={\textbf{client.config}}]
 [Connections]
 #Numero de hilos maximo para carga y descarga
@@ -514,109 +534,7 @@ timeout = 5
 
 \subsection{Configuración del servidor}
 
-El servidor necesita una configuración previa para funcionar, esta incluye la creación de un grupo para sftp, usuarios para ese grupo, la creación de la carpeta y configuración de permisos de secure shell. Para ello, se creó el siguiente script de configuración
-
-\begin{lstlisting}[language=bash,caption=\textbf{Bash de configuración para el servidor}]
-GRUPO="sftponly"
-USUARIO="usr1"
-PASSWORD='hardpassword1234*'
-ARCHIVO="/etc/ssh/sshd_config"
-DIRECTORIO="/srv/sftp/$USUARIO"
-
-# Comprobar que se ejecute como root
-if [ "$(id -u)" -ne 0 ]; then
-    echo "Error: Ejecute el script con sudo."
-    exit 1
-fi
-
-# Crear el grupo si no existe
-if getent group "$GRUPO" > /dev/null; then
-    echo "El grupo '$GRUPO' ya existe."
-else
-    if groupadd "$GRUPO"; then
-        echo "Grupo '$GRUPO' creado correctamente."
-    else
-        echo "Error: No se pudo crear el grupo."
-        exit 1
-    fi
-fi
-
-# Crear el usuario si no existe
-if id "$USUARIO" &>/dev/null; then
-    echo "El usuario '$USUARIO' ya existe."
-else
-    if useradd "$USUARIO"; then
-        echo "Usuario '$USUARIO' creado correctamente."
-    else
-        echo "Error: No se pudo crear el usuario."
-        exit 1
-    fi
-fi
-
-# Establecer contrasena
-echo "$USUARIO:$PASSWORD" | chpasswd
-
-# Agregar usuario al grupo SFTP
-usermod -aG "$GRUPO" "$USUARIO"
-
-# Crear directorio Chroot para el usuario
-if [ -d "$DIRECTORIO" ]; then
-    echo "El directorio '$DIRECTORIO' ya existe."
-else
-    mkdir -p "$DIRECTORIO"
-    echo "Directorio '$DIRECTORIO' creado correctamente."
-fi
-
-# Configurar propietario y permisos del directorio Chroot
-chown root:root "$DIRECTORIO"
-chmod 755 "$DIRECTORIO"
-
-# Crear directorio para almacenar archivos
-mkdir -p "$DIRECTORIO/upload"
-chown "$USUARIO:$GRUPO" "$DIRECTORIO/upload"
-chmod 755 "$DIRECTORIO/upload"
-
-echo "Directorio Chroot configurado correctamente."
-
-# Configurar SSH para SFTP
-if grep -q "^Match Group $GRUPO$" "$ARCHIVO"; then
-    echo "La configuracion SFTP ya existe."
-else
-    cp "$ARCHIVO" "$ARCHIVO.bak"
-
-    cat <<EOF >> "$ARCHIVO"
-
-Match Group $GRUPO
-    ChrootDirectory /srv/sftp/%u
-    X11Forwarding no
-    AllowTcpForwarding no
-    ForceCommand internal-sftp
-EOF
-
-    echo "Configuracion SFTP agregada a $ARCHIVO."
-fi
-
-# Validar configuracion SSH
-if sshd -t; then
-    systemctl reload ssh
-    echo "Servicio SSH recargado correctamente."
-else
-    echo "Error: La configuracion SSH contiene errores."
-    echo "Restaure el archivo de respaldo si es necesario."
-    exit 1
-fi
-
-# Mostrar informacion
-echo ""
-echo "========== INFORMACION =========="
-echo "Grupo: $GRUPO"
-echo "GID: $(getent group "$GRUPO" | cut -d: -f3)"
-echo "Usuario: $USUARIO"
-echo "UID: $(id -u "$USUARIO")"
-echo "Grupos del usuario: $(id -nG "$USUARIO")"
-echo "================================="
-
-\end{lstlisting}
+El servidor necesita una configuración previa para funcionar, esta incluye la creación de un grupo para sftp, usuarios para ese grupo, la creación de la carpeta y configuración de permisos de secure shell. Para ello, se creó el un script de configuración que crea un usuario usr1, habilita y configura el servicio ssh con autenticación exclusiva por llave pública, crea las carpetas necesarias para la subida y restringe los permisos. 
 
 \section{Pruebas}
 

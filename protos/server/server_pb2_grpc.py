@@ -52,7 +52,12 @@ class NotifyMainServStub:
         self.commit_file = channel.unary_unary(
                 '/NotifyMainServ/commit_file',
                 request_serializer=server_pb2.FileRequest.SerializeToString,
-                response_deserializer=server_pb2.CommitResponse.FromString,
+                response_deserializer=server_pb2.OverwritingResponse.FromString,
+                _registered_method=True)
+        self.rollback_file = channel.unary_unary(
+                '/NotifyMainServ/rollback_file',
+                request_serializer=server_pb2.FileRequest.SerializeToString,
+                response_deserializer=server_pb2.OverwritingResponse.FromString,
                 _registered_method=True)
 
 
@@ -83,6 +88,12 @@ class NotifyMainServServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def rollback_file(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_NotifyMainServServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -104,7 +115,12 @@ def add_NotifyMainServServicer_to_server(servicer, server):
             'commit_file': grpc.unary_unary_rpc_method_handler(
                     servicer.commit_file,
                     request_deserializer=server_pb2.FileRequest.FromString,
-                    response_serializer=server_pb2.CommitResponse.SerializeToString,
+                    response_serializer=server_pb2.OverwritingResponse.SerializeToString,
+            ),
+            'rollback_file': grpc.unary_unary_rpc_method_handler(
+                    servicer.rollback_file,
+                    request_deserializer=server_pb2.FileRequest.FromString,
+                    response_serializer=server_pb2.OverwritingResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -214,7 +230,34 @@ class NotifyMainServ:
             target,
             '/NotifyMainServ/commit_file',
             server_pb2.FileRequest.SerializeToString,
-            server_pb2.CommitResponse.FromString,
+            server_pb2.OverwritingResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def rollback_file(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/NotifyMainServ/rollback_file',
+            server_pb2.FileRequest.SerializeToString,
+            server_pb2.OverwritingResponse.FromString,
             options,
             channel_credentials,
             insecure,

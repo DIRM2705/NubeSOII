@@ -30,7 +30,7 @@ message ChunkMsg
     int32 max_block = 2;
 }
 
-message CommitResponse
+message OverwritingResponse
 {
     int32 written_blocks = 1;
 }
@@ -53,5 +53,6 @@ service NotifyMainServ
     rpc notify(Notification) returns (InfoResponse);
     rpc get_file_info(FileRequest) returns (FileInfoResponse);
     rpc delete_file(BlocksDeletionRequest) returns (BlocksDeletionResponse);
-    rpc commit_file(FileRequest) returns (CommitResponse);
+    rpc commit_file(FileRequest) returns (OverwritingResponse);
+    rpc rollback_file(FileRequest) returns (OverwritingResponse);
 }

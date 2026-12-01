@@ -84,7 +84,7 @@ def binary_fit(value : int, chunks : list):
         new_chunk = Chunk(value)
         chunks.insert(insert_val, new_chunk)
         
-def delete_from(value : int, chunks : list):
+def delete_from(value : int, chunks : list[Chunk]):
     if value < chunks[0].min or value > chunks[-1].max:
         return #Posiblemente ya se eliminó
     

@@ -83,24 +83,27 @@ class FileService(FileServiceServicer):
 			File_table[filename][1] = DIRTY_FILE
 		
 		if file_status[0] != 0: #El archivo existe porque tiene bloques
+			exist = UploadCodes._PRESENT_FILE.value
 			results = known_servs.multicast(file_status[-1], "get_file_info", FileRequest(filename=filename))
 			if needed_blocks < file_status[0]:
-				exist = UploadCodes._PRESENT_FILE.value #
-				freed_blocks = 0
 				for ip, resp in results:
-					i = len(chunk_list)-1
-					while i > -1:
+					freed_blocks = 0
+					chunk_id = len(chunk_list)-1
+					while chunk_id > -1:
 						if needed_blocks <= resp.chunk_list[i].max:
+							freed_blocks += resp.chunk_list[i].max - needed_blocks
 							break
 						freed_blocks += resp.chunk_list[i].max - resp.chunk_list[i].min + 1
-						i -= 1
-					freed_blocks += resp.chunk_list[i].max - needed_blocks
-					resp.chunk_list[i].max = needed_blocks
+						chunk_id -= 1
 					try:
 						tree_block.remove(resp.remain_blocks,(resp.total_blocks, ip))
 					finally:
 						if remain_blocks > 0:
-							tree_block.insert(freed_blocks, (resp.total_blocks, ip))	
+							tree_block.insert(freed_blocks, (resp.total_blocks, ip))
+								
+					if chunk_id != -1:
+						# resp.chunk_list[i].max = needed_blocks
+						break	
 			else:
 				# Falta condicion para cuando se expanda el archivo existente
 				needed_blocks -= file_status[0]	

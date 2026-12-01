@@ -258,19 +258,18 @@ def download(archivo : Path, target_dir : str = "."):
         try:
             resp = fs_stub.descargar_archivo(FileRequest(nombre_archivo = archivo.name), timeout = TIMEOUT)
                 
-            if resp.num_bloques < 0:
+            if not resp.chunks:
                 print("Error")
                 return 
             
             blocks = [BytesIO() for _ in range(resp.num_bloques)] 
                 
             filename = f"{target_dir}/{archivo.name}"
-            idx = 0
             threads = []
-            for node in resp.nodes:
-                daemon = SFTPTransactionDaemon(SFTPTransactionDaemon._DOWNLOAD_TRANSACTION, node.srv_addr)
+            for chunk in resp.chunks:
+                daemon = SFTPTransactionDaemon(SFTPTransactionDaemon._DOWNLOAD_TRANSACTION, chunk.srv_addr)
                 threads.append(
-                    daemon_pool.submit(daemon.run, blocks[idx : node.nblocks_to_use], idx, filename)
+                    daemon_pool.submit(daemon.run, blocks[chunk.min : chunk.max], chunk.min, filename)
                 )
                  
             _, not_done = wait(threads, return_when="FIRST_EXCEPTION")

@@ -1,3 +1,5 @@
+#!/bin/bash
+
 # Configuración NFS
 SERVIDOR="172.31.5.109"
 EXPORTACION="/srv/sftp/usr1/upload"
@@ -12,14 +14,42 @@ fi
 
 echo "========== CONFIGURANDO CLIENTE NFS =========="
 
-# Instalar herramientas NFS
-if ! dpkg -s nfs-common &>/dev/null; then
-    apt-get update
-    apt-get install -y nfs-common || exit 1
-    echo "Herramientas NFS instaladas correctamente."
+# Identificar distribución
+if [ -f /etc/os-release ]; then
+    . /etc/os-release
+    DISTRO=$ID
 else
-    echo "Las herramientas NFS ya están instaladas."
+    echo "No se pudo determinar la distribución."
+    exit 1
 fi
+
+# Instalar herramientas NFS según la distribución
+case "$DISTRO" in
+    ubuntu|debian)
+        if ! dpkg -s nfs-common &>/dev/null; then
+            apt-get update
+            apt-get install -y nfs-common || exit 1
+            echo "Herramientas NFS instaladas correctamente."
+        else
+            echo "Las herramientas NFS ya están instaladas."
+        fi
+        ;;
+
+    arch)
+        if ! pacman -Qi nfs-utils &>/dev/null; then
+            pacman -Sy --noconfirm
+            pacman -S --noconfirm nfs-utils || exit 1
+            echo "Herramientas NFS instaladas correctamente."
+        else
+            echo "Las herramientas NFS ya están instaladas."
+        fi
+        ;;
+
+    *)
+        echo "Error: Distribución no compatible: $DISTRO"
+        exit 1
+        ;;
+esac
 
 # Crear punto de montaje
 if [ -d "$PUNTO_MONTAJE" ]; then

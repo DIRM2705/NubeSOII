@@ -4,8 +4,6 @@ message ServerRequest // Servidor al DNS
 {
     string srv_ip = 1; // RECORDAR ANOTAR QUE SUPONEMOS IP ESTÁTICAS PARA LOS SERVIDORES
     string srv_port = 2;
-    string srv_ip = 1; // Direccion del servidor pasivo
-    string srv_port = 2;
 }
 
 message AckResponse

@@ -26,3 +26,8 @@ reporte/*.gz
 reporte/*fls
 reporte/*.aux
 
+#keys
+
+nube-key
+nube-key.pub
+

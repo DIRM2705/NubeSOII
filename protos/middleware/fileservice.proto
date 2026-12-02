@@ -22,24 +22,20 @@ message UploadResponse
 message NodeData
 {
     string srv_addr = 1;
-    int32 nblocks_to_use = 2;
-}
-
-message AllocationData
-{
-    string srv_addr = 1;
     int32 min = 2;
     int32 max = 3;
 }
 
 message DownloadResponse
 {
-    repeated AllocationData chunks;
+    repeated NodeData chunks;
 }
 
 message ConfirmUploadRequest
 {
-    int32 remained_blocks = 1;
+    bool status = 1;
+    string filename = 2;
+    repeated NodeData remained_chunks = 3;
 }
 
 service FileService
@@ -50,6 +46,6 @@ service FileService
 
     rpc eliminar_archivo(FileRequest) returns (google.protobuf.Empty);
     
-    rpc confirm_upload(ConfirmUploadRequest) returns (UploadResponse);
+    rpc confirm_upload(ConfirmUploadRequest) returns (google.protobuf.Empty);
 }
 

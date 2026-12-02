@@ -15,6 +15,7 @@ from sortedcontainers import SortedDict
 from shared import BLOCK_SIZE, UploadCodes, GRPCChannelMannager
 import socket
 import configparser
+from google.protobuf.empty_pb2 import Empty
 
 CLEAN_FILE = 0
 DIRTY_FILE = 1
@@ -26,13 +27,8 @@ known_servs = None
 total_free_blocks = 0 # No olvidar decrementar
 total_free_blocks_lock = Lock()
 
-tree_block = TreeBlock()
-
-config = configparser.ConfigParser()
-config.read("middleware.config")
-
 class TreeBlock():
-	def __init__():
+	def __init__(self):
 		self._tree_block = SortedDict() # {bloques_libres: [(bloques_totales,"ip:puerto")]}
 		self._tree_lock = Lock()
 	
@@ -57,13 +53,18 @@ class TreeBlock():
 		with self._tree_lock:
 			try:
 				max_key = self._tree_block.keys(-1)
-				max_ = self.__tree_block[max_key].pop()
-				if not node:
-					del self._tree_block[key]
+				max_ = self._tree_block[max_key].pop()
+				if not self._tree_block[max_key]:
+					del self._tree_block[max_key]
 			except IndexError:
 				return None
 				
 		return max_key, max_	
+
+tree_block = TreeBlock()
+
+config = configparser.ConfigParser()
+config.read("middleware.config")
 
 class FileService(FileServiceServicer):
 	
@@ -71,11 +72,9 @@ class FileService(FileServiceServicer):
 		global total_free_blocks
 		filename = request.nombre_archivo
 		file_size = request.tam_archivo
-		
-		exist = UploadCodes._ABSENT_FILE.value
+	
 		needed_blocks = ceil(file_size / BLOCK_SIZE)
-		
-		dist_nodes = []
+	
 		with file_table_lock:
 			file_status = File_table.get(filename, [0,0, []]) # TODO
 			if file_status[1] == DIRTY_FILE:
@@ -83,22 +82,21 @@ class FileService(FileServiceServicer):
 			File_table[filename][1] = DIRTY_FILE
 		
 		if file_status[0] != 0: #El archivo existe porque tiene bloques
-			exist = UploadCodes._PRESENT_FILE.value
 			results = known_servs.multicast(file_status[-1], "get_file_info", FileRequest(filename=filename))
 			if needed_blocks < file_status[0]:
 				for ip, resp in results:
 					freed_blocks = 0
-					chunk_id = len(chunk_list)-1
+					chunk_id = len(resp.chunk_list)-1
 					while chunk_id > -1:
-						if needed_blocks <= resp.chunk_list[i].max:
-							freed_blocks += resp.chunk_list[i].max - needed_blocks
+						if needed_blocks <= resp.chunk_list[chunk_id].max:
+							freed_blocks += resp.chunk_list[chunk_id].max - needed_blocks
 							break
-						freed_blocks += resp.chunk_list[i].max - resp.chunk_list[i].min + 1
+						freed_blocks += resp.chunk_list[chunk_id].max - resp.chunk_list[chunk_id].min + 1
 						chunk_id -= 1
 					try:
 						tree_block.remove(resp.remain_blocks,(resp.total_blocks, ip))
 					finally:
-						if remain_blocks > 0:
+						if resp.remain_blocks > 0:
 							tree_block.insert(freed_blocks, (resp.total_blocks, ip))
 								
 					if chunk_id != -1:
@@ -113,9 +111,20 @@ class FileService(FileServiceServicer):
 		return self.distribute(needed_blocks)
 		
 	def confirm_upload(self, request, context):
-		pass
+		with file_table_lock:
+			if request.filename not in File_table.keys():
+				return Empty
+
+			addresses = [file_status[-1] for file_status in File_table[request.filename]]
+			if request.status == 1: #Se subieron todos los bloques
+				resp = known_servs.multicast(addresses, "commit_file", FileRequest(filename = request.filename))
+
+				#No sé que hacer con la respuesta
+			else: #Algún bloque no se subió
+				resp = known_servs.multicast(addresses, "rollback", FileRequest(filename = request.filename))
+		return Empty
 			
-	def distribute(needed_blocks, reupload=False):
+	def distribute(needed_blocks, filename : str, reupload=False):
 		global total_free_blocks
 		with total_free_blocks_lock:
 			if total_free_blocks - needed_blocks < 0:
@@ -127,6 +136,7 @@ class FileService(FileServiceServicer):
 				File_table[filename] = [needed_blocks, DIRTY_FILE, []]
 		
 		global tree_block
+		dist_nodes = []
 		# Seleccion de nodos por Worst-Fit
 		while needed_blocks != 0:
 			free_blocks, total_blocks, srv_addr = tree_block.get_max()
@@ -141,16 +151,29 @@ class FileService(FileServiceServicer):
 				used_blocks += file_block_used
 				# Hacer PING para actualizar bajo demanda
 				tree_block.insert(free_blocks, (total_blocks, srv_addr))
-				
+		exist = UploadCodes._PRESENT_FILE if reupload else UploadCodes._ABSENT_FILE	
 		return UploadResponse(ack=exist, nodes=dist_nodes)
 
-	def descargar_archivo(self, request, context): # recordar lock
-		filename = request.nombre_archivo
-		clave = request.clave
-		
-		file_status = File_table.get(filename, None)
-		return DownloadResponse(num_bloques = file_status[0] if file_status else -1) # TODO
+	def descargar_archivo(self, request, context):
+		with file_table_lock:
+			filename = request.nombre_archivo
+			file_status = File_table.get(filename, None)
+			#TODO: Verificar que el servidor responde, enviar réplica sino
+			return DownloadResponse(num_bloques = file_status[0] if file_status else -1)
 
+
+	def eliminar_archivo(self, request, context):
+		with file_table_lock:
+			file_data = File_table.get(request.filename, None)
+			if file_data is None:
+				return Empty
+			srv_addrs = file_data[-1]
+			resp = known_servs.multicast(srv_addrs, "delete_file", FileRequest(filename = request.filename))
+   
+			# Actualizar los serviodres involucrados
+   
+			del file_data[request.filename]
+		return Empty
 class StorageDaemon(Thread):
 	
 	def __init__(self, channel, stub):

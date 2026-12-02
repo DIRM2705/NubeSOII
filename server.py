@@ -14,6 +14,7 @@ from queue import Queue
 from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
 from shared import BLOCK_SIZE
+import shutil
 
 middle_ip = ""
 config = configparser.ConfigParser()
@@ -23,6 +24,9 @@ total_blocks = config['Filesystem'].getint('size') // BLOCK_SIZE
 used_blocks = 0
 file_table_lock = Lock()
 file_table = {} # {filename: [chunks]}
+
+role_lock = Lock()
+allow_passive = config["Server"].getboolean("allow_passive")
 
 class Chunk:
     def __init__(self, initial_value : int):
@@ -78,6 +82,10 @@ def binary_search(value : int, chunks : list[Chunk]) -> tuple[bool, int]:
     return False, min
 
 def binary_fit(value : int, chunks : list):
+    if len(chunks) == 0: #Lista vacía
+        chunks = [Chunk(value)]
+        return
+    
     found, insert_val = binary_search(value, chunks)
     
     if not found:
@@ -101,21 +109,21 @@ class FileWatchdog(FileSystemEventHandler):
     
     def on_closed(self, event):
         path = Path(event.src_path)
-        if path.suffix == ".temp": #Se creó un archivo temporal
+        if path.suffix == ".temp" or path.suffix == ".bak": #Se creó un archivo temporal
             return
         self.event_queue.put(("MODIFY", path))
             
     def on_deleted(self, event):
         path = Path(event.src_path)
-        if path.suffix == ".temp": #Se eliminó un archivo temporal
+        if path.suffix == ".temp" or path.suffix == ".bak": #Se eliminó un archivo temporal
             return
         self.event_queue.put(("DELETE", path))
            
 class ConsistencyDaemon(Thread):
-    def __init__(self):
+    def __init__(self, observed_path : str):
         super().__init__(daemon=True)
-        self._pending = Queue()
         self._watchdog = FileWatchdog()
+        self._observed_path = observed_path
     
     def _update_fs(self):
         while True:
@@ -141,6 +149,10 @@ class ConsistencyDaemon(Thread):
                             #El archivo no existía, entonces se crea
                             file_table[root_name] = [Chunk(num_block)]
                             print(file_table)
+                            
+                            if allow_passive:
+                                shutil.copyfile(self._observed_path, file.name.with_suffix(".bak"))
+                                
                         case "DELETE":
                             used_blocks -= 1
                             delete_from(num_block)
@@ -148,6 +160,10 @@ class ConsistencyDaemon(Thread):
                             #Se borró el archivo completo
                             if len(file_table[root_name]) == 0:
                                 del file_table[root_name]
+                                
+                            if allow_passive:
+                                back_file = Path(file.name.with_suffix(".bak"))
+                                back_file.unlink()
             finally:
                 self._watchdog.event_queue.task_done()
                 
@@ -173,7 +189,7 @@ class ConsistencyDaemon(Thread):
                 except ValueError:
                     #Este error se lanza cuando no se puede convertir el num_block por tener una extensión
                     print(f"El archivo {file.name} no debería existir. Borrando")           
-                    os.remove(file.absolute())
+                    file.unlink()
                     
             print(file_table)                   
                 
@@ -181,7 +197,7 @@ class ConsistencyDaemon(Thread):
         observer = Observer()
         observer.schedule(
             self._watchdog,
-            config['Filesystem']['blocks_path'],
+            self._observed_path,
             recursive = False
         )
         observer.start()
@@ -189,7 +205,7 @@ class ConsistencyDaemon(Thread):
         try:
             self._update_fs()
         except KeyboardInterrupt:
-            print("Deteniendo Consistency Daemon")
+            print("Deteniendo Daemon")
         finally:
             observer.stop()
             observer.join()
@@ -302,7 +318,7 @@ def startup():
 			middle_ip = resp.ip
 			
 		srv_notifier = handle_notifications(ip_local, puerto_local)
-		ConsistencyDaemon().start()
+		ConsistencyDaemon(config['Filesystem']['blocks_path']).start()
 		try:
 			srv_notifier.wait_for_termination()
 		except KeyboardInterrupt:

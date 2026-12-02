@@ -105,6 +105,6 @@ if sshd -t; then
     echo "Servicio SSH recargado correctamente."
 else
     echo "Error: La configuración SSH contiene errores."
-    echo "Restaure el archivo de respaldo si es necesario."
+    cp "$ARCHIVO.bak" "$ARCHIVO"
     exit 1
 fi

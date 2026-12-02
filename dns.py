@@ -55,7 +55,7 @@ class DNS(DomainNameServiceServicer):
                 for srv_addr, alive_status in self._srvs.items():
                     srvs.append(srv_addr)
                     alive.append(alive_status) #Alive status
-            return KnownServicesResponse(services = srvs, alive = alive_status)
+            return KnownServicesResponse(services = srvs, alive = alive)
         
 def serve(ip : str, port : int, workers: int):
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=workers))

@@ -42,18 +42,18 @@ class FileServiceStub:
                 _registered_method=True)
         self.descargar_archivo = channel.unary_unary(
                 '/FileService/descargar_archivo',
-                request_serializer=fileservice_pb2.FileRequest.SerializeToString,
+                request_serializer=fileservice_pb2.FilenameRequest.SerializeToString,
                 response_deserializer=fileservice_pb2.DownloadResponse.FromString,
                 _registered_method=True)
         self.eliminar_archivo = channel.unary_unary(
                 '/FileService/eliminar_archivo',
-                request_serializer=fileservice_pb2.FileRequest.SerializeToString,
+                request_serializer=fileservice_pb2.FilenameRequest.SerializeToString,
                 response_deserializer=google_dot_protobuf_dot_empty__pb2.Empty.FromString,
                 _registered_method=True)
         self.confirm_upload = channel.unary_unary(
                 '/FileService/confirm_upload',
                 request_serializer=fileservice_pb2.ConfirmUploadRequest.SerializeToString,
-                response_deserializer=fileservice_pb2.UploadResponse.FromString,
+                response_deserializer=google_dot_protobuf_dot_empty__pb2.Empty.FromString,
                 _registered_method=True)
 
 
@@ -94,18 +94,18 @@ def add_FileServiceServicer_to_server(servicer, server):
             ),
             'descargar_archivo': grpc.unary_unary_rpc_method_handler(
                     servicer.descargar_archivo,
-                    request_deserializer=fileservice_pb2.FileRequest.FromString,
+                    request_deserializer=fileservice_pb2.FilenameRequest.FromString,
                     response_serializer=fileservice_pb2.DownloadResponse.SerializeToString,
             ),
             'eliminar_archivo': grpc.unary_unary_rpc_method_handler(
                     servicer.eliminar_archivo,
-                    request_deserializer=fileservice_pb2.FileRequest.FromString,
+                    request_deserializer=fileservice_pb2.FilenameRequest.FromString,
                     response_serializer=google_dot_protobuf_dot_empty__pb2.Empty.SerializeToString,
             ),
             'confirm_upload': grpc.unary_unary_rpc_method_handler(
                     servicer.confirm_upload,
                     request_deserializer=fileservice_pb2.ConfirmUploadRequest.FromString,
-                    response_serializer=fileservice_pb2.UploadResponse.SerializeToString,
+                    response_serializer=google_dot_protobuf_dot_empty__pb2.Empty.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -160,7 +160,7 @@ class FileService:
             request,
             target,
             '/FileService/descargar_archivo',
-            fileservice_pb2.FileRequest.SerializeToString,
+            fileservice_pb2.FilenameRequest.SerializeToString,
             fileservice_pb2.DownloadResponse.FromString,
             options,
             channel_credentials,
@@ -187,7 +187,7 @@ class FileService:
             request,
             target,
             '/FileService/eliminar_archivo',
-            fileservice_pb2.FileRequest.SerializeToString,
+            fileservice_pb2.FilenameRequest.SerializeToString,
             google_dot_protobuf_dot_empty__pb2.Empty.FromString,
             options,
             channel_credentials,
@@ -215,7 +215,7 @@ class FileService:
             target,
             '/FileService/confirm_upload',
             fileservice_pb2.ConfirmUploadRequest.SerializeToString,
-            fileservice_pb2.UploadResponse.FromString,
+            google_dot_protobuf_dot_empty__pb2.Empty.FromString,
             options,
             channel_credentials,
             insecure,

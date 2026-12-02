@@ -8,7 +8,7 @@ message UploadRequest
     int32 tam_archivo = 2;
 }
 
-message FileRequest
+message FilenameRequest
 {
     string nombre_archivo = 1;
 }
@@ -28,7 +28,7 @@ message NodeData
 
 message DownloadResponse
 {
-    repeated NodeData chunks;
+    repeated NodeData chunks = 1;
 }
 
 message ConfirmUploadRequest
@@ -42,9 +42,9 @@ service FileService
 {
     rpc subir_archivo(UploadRequest) returns (UploadResponse);
 
-    rpc descargar_archivo(FileRequest) returns (DownloadResponse);
+    rpc descargar_archivo(FilenameRequest) returns (DownloadResponse);
 
-    rpc eliminar_archivo(FileRequest) returns (google.protobuf.Empty);
+    rpc eliminar_archivo(FilenameRequest) returns (google.protobuf.Empty);
     
     rpc confirm_upload(ConfirmUploadRequest) returns (google.protobuf.Empty);
 }

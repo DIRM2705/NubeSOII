@@ -18,7 +18,7 @@ class DNS(DomainNameServiceServicer):
     
     def register(self, request, context):
         with self._srvs_lock:
-            self._srvs[f"{request.srv_ip}:{request.srv_port}"] = [ServerStatusCodes._ALIVE,f"{request.srv_ip_passive}:{request.srv_port_passive}"]
+            self._srvs[f"{request.srv_ip}:{request.srv_port}"] = ServerStatusCodes._ALIVE
             print(f"Servidor con ip {request.srv_ip} registrado")
             
         with self._middle_lock:
@@ -52,10 +52,10 @@ class DNS(DomainNameServiceServicer):
             srvs = []
             alive = []
             with self._srvs_lock:
-                for srv_addr, srv_value in self._srvs.items():
+                for srv_addr, alive_status in self._srvs.items():
                     srvs.append(srv_addr)
-                    alive.append(srv_value[0]) #Alive status
-            return KnownServicesResponse(services = srvs, alive = alive)
+                    alive.append(alive_status) #Alive status
+            return KnownServicesResponse(services = srvs, alive = alive_status)
         
 def serve(ip : str, port : int, workers: int):
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=workers))

@@ -216,7 +216,7 @@ class Notifier(NotifyMainServServicer):
         middle_ip = request.middle_ip
         print(f"Se actualizó la ip del middleware: {middle_ip}")
         
-        return InfoResponse(used_blocks = 0, free_blocks = total_blocks)
+        return InfoResponse(used_blocks = used_blocks, free_blocks = total_blocks - used_blocks)
     
     def get_file_info(self, request, context):
         with file_table_lock:
@@ -230,7 +230,7 @@ class Notifier(NotifyMainServServicer):
     
     def commit_file(self, request, context):
         if request.filename not in file_table.keys():
-            return OverwritingResponse(writen_blocks = 0)
+            return OverwritingResponse(written_blocks = 0, real_free_blocks = total_blocks - used_blocks)
         
         path = config['Filesystem']['blocks_path']
 
@@ -249,12 +249,13 @@ class Notifier(NotifyMainServServicer):
                 f.replace(f.with_suffix(""))
             elif f.name not in temps:
                 f.unlink() #Elimina archivos sobrantes
-                
-        return OverwritingResponse(written_blocks = written_blocks)
+          
+        with file_table_lock:    
+            return OverwritingResponse(written_blocks = written_blocks, real_free_blocks = total_blocks - used_blocks)
     
     def rollback_file(self, request, context):
         if request.filename not in file_table.keys():
-            return OverwritingResponse(writen_blocks = 0)
+            return OverwritingResponse(written_blocks = -1, real_free_blocks = total_blocks - used_blocks)
         
         path = Path(config['Filesystem']['blocks_path'])
         
@@ -264,8 +265,9 @@ class Notifier(NotifyMainServServicer):
             if f.is_file() and f.name.startwith(request.filename) and f.name.endswith(".temp"):
                 f.unlink()
                 written_blocks += 1
-                
-        return OverwritingResponse(writen_blocks = written_blocks)
+        with file_table_lock:  
+            print(total_blocks, used_blocks)        
+            return OverwritingResponse(written_blocks = written_blocks, real_free_blocks = total_blocks - used_blocks)
         
     def delete_file(self, request, context):
         if request.filename not in file_table.keys():
@@ -299,6 +301,9 @@ def handle_notifications(ip, port):
     return server
     
 def startup():
+	daemon = ConsistencyDaemon(config['Filesystem']['blocks_path'])
+	daemon.build_file_table
+	daemon.start()
 	with grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.get("DNS_PORT")}") as channel:
 		stub = DomainNameServiceStub(channel)
 		with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
@@ -318,7 +323,6 @@ def startup():
 			middle_ip = resp.ip
 			
 		srv_notifier = handle_notifications(ip_local, puerto_local)
-		ConsistencyDaemon(config['Filesystem']['blocks_path']).start()
 		try:
 			srv_notifier.wait_for_termination()
 		except KeyboardInterrupt:

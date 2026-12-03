@@ -33,6 +33,7 @@ message ChunkMsg
 message OverwritingResponse
 {
     int32 written_blocks = 1;
+    int32 real_free_blocks = 2;
 }
 
 message FileInfoResponse

@@ -232,12 +232,14 @@ def upload(archivo : Path, dest : str):
                 print("Escribiendo el archivo")
         filename = f"{dest}/{archivo.with_suffix("").name}" 
         threads = []
+        addresses = []
         for node in resp.nodes:
             daemon = SFTPTransactionDaemon(SFTPTransactionDaemon._UPLOAD_TRANSACTION, node.srv_addr)
             print(f"Enviando a {node.srv_addr}")
             threads.append(
                 daemon_pool.submit(daemon.run, bloques[node.min : node.max], node.min, filename)
             )
+            addresses.append(node.srv_addr)
             
         done, not_done = wait(threads, return_when="FIRST_EXCEPTION")
         
@@ -248,11 +250,11 @@ def upload(archivo : Path, dest : str):
         for task in done:
             if task.exception():
                 print("La carga de archivos falló, intente de nuevo más tarde")  
-                fs_stub.confirm_upload(ConfirmUploadRequest(status=False, filename=filename))
+                fs_stub.confirm_upload(ConfirmUploadRequest(status=False, filename=archivo.name, srv_addr = addresses))
                 return
         
         #Todo salió bien
-        fs_stub.confirm_upload(ConfirmUploadRequest(status=True, filename=filename))
+        fs_stub.confirm_upload(ConfirmUploadRequest(status=True, filename=archivo.name, srv_addr = addresses))
               
     except grpc.RpcError as e:
         if e.code() == grpc.StatusCode.DEADLINE_EXCEEDED:

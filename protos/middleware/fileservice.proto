@@ -35,6 +35,7 @@ message ConfirmUploadRequest
 {
     bool status = 1;
     string filename = 2;
+    repeated string srv_addr = 3;
 }
 
 service FileService

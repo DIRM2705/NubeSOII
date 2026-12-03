@@ -310,7 +310,15 @@ def startup():
 			s.connect(("8.8.8.8", 0)) # Asignar un puerto libre automaticamente
 			ip_local, puerto_local = s.getsockname()
 		
-		resp = stub.register(ServerRequest(srv_ip = str(ip_local), srv_port = str(puerto_local)))
+		if config['Server'].getboolean("allow_passive"):
+			resp = stub.register_passive(
+       			PassiveServerRequest(
+              		ServerRequest(srv_ip = str(ip_local), srv_port = str(puerto_local)),
+                	ServerRequest(srv_ip = config["Server"]["monitored_ip"], srv_port = config["Server"]["monitored_port"])
+				)
+			)
+		else:
+			resp = stub.register(ServerRequest(srv_ip = str(ip_local), srv_port = str(puerto_local)))
 		
 		if resp.ack != 1:
 			print(f"Error de registro {resp.ack}")

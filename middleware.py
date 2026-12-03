@@ -106,7 +106,6 @@ class FileService(FileServiceServicer):
 							tree_block.insert(freed_blocks, ip)
 								
 					if chunk_id != -1:
-						# resp.chunk_list[i].max = needed_blocks
 						break	
 			else:
 				# Falta condicion para cuando se expanda el archivo existente
@@ -227,7 +226,8 @@ def serve():
     try: 
         channel = grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.get("DNS_PORT")}")
         stub = DomainNameServiceStub(channel)
-        resp = stub.register_main_srv(ServerRequest(srv_ip = ip_local), timeout=5)
+        register_data = stub.register_main_srv(ServerRequest(srv_ip = ip_local), timeout=5)
+        resp = register_data.known_services
     except grpc.RpcError as e:
         print("Error al registrar el middleware en el DNS")
         print(e.code(), e.details())

@@ -42,7 +42,12 @@ class DomainNameServiceStub:
         self.register_main_srv = channel.unary_unary(
                 '/DomainNameService/register_main_srv',
                 request_serializer=dns_pb2.ServerRequest.SerializeToString,
-                response_deserializer=dns_pb2.KnownServicesResponse.FromString,
+                response_deserializer=dns_pb2.MiddlewareRegisterResponse.FromString,
+                _registered_method=True)
+        self.register_passive = channel.unary_unary(
+                '/DomainNameService/register_passive',
+                request_serializer=dns_pb2.ServerRequest.SerializeToString,
+                response_deserializer=dns_pb2.IpResponse.FromString,
                 _registered_method=True)
         self.delete_srv = channel.unary_unary(
                 '/DomainNameService/delete_srv',
@@ -71,6 +76,12 @@ class DomainNameServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def register_passive(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def delete_srv(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
@@ -94,7 +105,12 @@ def add_DomainNameServiceServicer_to_server(servicer, server):
             'register_main_srv': grpc.unary_unary_rpc_method_handler(
                     servicer.register_main_srv,
                     request_deserializer=dns_pb2.ServerRequest.FromString,
-                    response_serializer=dns_pb2.KnownServicesResponse.SerializeToString,
+                    response_serializer=dns_pb2.MiddlewareRegisterResponse.SerializeToString,
+            ),
+            'register_passive': grpc.unary_unary_rpc_method_handler(
+                    servicer.register_passive,
+                    request_deserializer=dns_pb2.ServerRequest.FromString,
+                    response_serializer=dns_pb2.IpResponse.SerializeToString,
             ),
             'delete_srv': grpc.unary_unary_rpc_method_handler(
                     servicer.delete_srv,
@@ -160,7 +176,34 @@ class DomainNameService:
             target,
             '/DomainNameService/register_main_srv',
             dns_pb2.ServerRequest.SerializeToString,
-            dns_pb2.KnownServicesResponse.FromString,
+            dns_pb2.MiddlewareRegisterResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def register_passive(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/DomainNameService/register_passive',
+            dns_pb2.ServerRequest.SerializeToString,
+            dns_pb2.IpResponse.FromString,
             options,
             channel_credentials,
             insecure,

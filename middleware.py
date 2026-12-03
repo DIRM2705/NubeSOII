@@ -115,16 +115,19 @@ class FileService(FileServiceServicer):
 	def confirm_upload(self, request, context):
 		with file_table_lock:
 			if request.filename not in File_table.keys():
-				return Empty
+				return Empty()
 
 			addresses = [file_status[-1] for file_status in File_table[request.filename]]
-			if request.status == 1: #Se subieron todos los bloques
-				resp = known_servs.multicast(addresses, "commit_file", FileRequest(filename = request.filename))
+		
+		if request.status: #Se subieron todos los bloques
+			resp = known_servs.multicast(addresses, "commit_file", FileRequest(filename = request.filename))
+		else: #Algún bloque no se subió
+			resp = known_servs.multicast(addresses, "rollback", FileRequest(filename = request.filename))
 
-				#No sé que hacer con la respuesta
-			else: #Algún bloque no se subió
-				resp = known_servs.multicast(addresses, "rollback", FileRequest(filename = request.filename))
-		return Empty
+		with file_table_lock:
+			File_table[request.filename][1] = CLEAN_FILE
+
+		return Empty()
 			
 	def distribute(self, needed_blocks : int, filename : str, reupload=False):
 		global total_free_blocks
@@ -167,7 +170,6 @@ class FileService(FileServiceServicer):
 			file_status = File_table.get(filename, None)
 			#TODO: Verificar que el servidor responde, enviar réplica sino
 			return DownloadResponse(num_bloques = file_status[0] if file_status else -1)
-
 
 	def eliminar_archivo(self, request, context):
 		with file_table_lock:

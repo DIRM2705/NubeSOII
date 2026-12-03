@@ -1,7 +1,7 @@
 from pathlib import Path
 import grpc
 from protos.middleware.fileservice_pb2_grpc import FileServiceStub
-from protos.middleware.fileservice_pb2 import UploadRequest, FilenameRequest
+from protos.middleware.fileservice_pb2 import UploadRequest, FilenameRequest, ConfirmUploadRequest
 from protos.middleware.authservice_pb2_grpc import AuthenticationServiceStub
 from protos.middleware.authservice_pb2 import AuthenticationRequest
 from protos.dns.dns_pb2_grpc import DomainNameServiceStub
@@ -125,9 +125,10 @@ class SFTPTransactionDaemon:
         except paramiko.AuthenticationException:
             print("Error de autenticación")
             authenticate()
+            raise
         except Exception as e:
             print(f"Ocurrió un error {e}")
-            return #Obtenemos luego un nuevo servidor
+            raise
         
         for idx, block in enumerate(blocks, start=initial_idx):
             filename = base_filename + f"_{idx}"
@@ -238,10 +239,21 @@ def upload(archivo : Path, dest : str):
                 daemon_pool.submit(daemon.run, bloques[node.min : node.max], node.min, filename)
             )
             
-        _, not_done = wait(threads, return_when="FIRST_EXCEPTION")
+        done, not_done = wait(threads, return_when="FIRST_EXCEPTION")
         
-        if len(not_done) > 0: #Algún hilo falló
-            print("La carga de archivos falló, intente de nuevo más tarde")    
+        
+        for task in not_done:
+            task.cancel() # Evita seguir mandando archivos
+            
+        for task in done:
+            if task.exception():
+                print("La carga de archivos falló, intente de nuevo más tarde")  
+                fs_stub.confirm_upload(ConfirmUploadRequest(status=False, filename=filename))
+                return
+        
+        #Todo salió bien
+        fs_stub.confirm_upload(ConfirmUploadRequest(status=True, filename=filename))
+              
     except grpc.RpcError as e:
         if e.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
             print("Middleware no responde, solicitando nuevo host")

@@ -230,7 +230,7 @@ class Notifier(NotifyMainServServicer):
     
     def commit_file(self, request, context):
         if request.filename not in file_table.keys():
-            return
+            return OverwritingResponse(writen_blocks = 0)
         
         path = config['Filesystem']['blocks_path']
 
@@ -254,7 +254,7 @@ class Notifier(NotifyMainServServicer):
     
     def rollback_file(self, request, context):
         if request.filename not in file_table.keys():
-            return
+            return OverwritingResponse(writen_blocks = 0)
         
         path = Path(config['Filesystem']['blocks_path'])
         
@@ -269,7 +269,7 @@ class Notifier(NotifyMainServServicer):
         
     def delete_file(self, request, context):
         if request.filename not in file_table.keys():
-            return
+            return BlocksDeletionResponse(remain_blocks=total_blocks-used_blocks, previous_free_blocks = total_blocks-used_blocks, total_blocks = total_blocks)
         
         path = config['Filesystem']['blocks_path'] + request.filename + "_"
         blocks = sorted(request.blocks, reverse=True) #Ordena de mayor a menor

@@ -1,7 +1,7 @@
 from pathlib import Path
 import grpc
 from protos.middleware.fileservice_pb2_grpc import FileServiceStub
-from protos.middleware.fileservice_pb2 import UploadRequest, FileRequest
+from protos.middleware.fileservice_pb2 import UploadRequest, FilenameRequest
 from protos.middleware.authservice_pb2_grpc import AuthenticationServiceStub
 from protos.middleware.authservice_pb2 import AuthenticationRequest
 from protos.dns.dns_pb2_grpc import DomainNameServiceStub
@@ -16,13 +16,14 @@ from concurrent.futures import ThreadPoolExecutor, wait
 import configparser
 from cryptography.hazmat.primitives.asymmetric import ed25519
 from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.backends import default_backend
 
 config = configparser.ConfigParser()
 config.read('client.config')
 
 
 
-TIMEOUT = config['Connections']['timeout']
+TIMEOUT = config['Connections'].getfloat('timeout')
 
 def particionar_archivo(archivo : Path, tamano_bloque : int) -> tuple[int, list[BytesIO]]:
     """
@@ -64,7 +65,7 @@ def authenticate():
         
         private_pem = private_key.private_bytes(
             encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.PKCS8,
+            format=serialization.PrivateFormat.OpenSSH,
             encryption_algorithm=serialization.NoEncryption()
         )
         
@@ -79,19 +80,17 @@ def authenticate():
         with open(PRIVATE_KEY_FILE.name + ".pub", "wb") as f:
             f.write(public_pem)
             
-    else:
-        with open(PRIVATE_KEY_FILE, "r") as f:
-            private_key = f.read()
+    private_key = paramiko.Ed25519Key.from_private_key_file(PRIVATE_KEY_FILE)
                     
-        with open(PRIVATE_KEY_FILE.name + ".pub", "r") as f:
-            public_key = f.read()
+        #with open(PRIVATE_KEY_FILE.name + ".pub", "r") as f:
+        #    public_key = f.read()
             
     if not auth_stub:
         print("No se ha conectado con el servicio, por favor espere")
         update_host()
         return
         
-    auth_stub.auth(AuthenticationRequest(user = USER, pub_key = public_pem))
+    #auth_stub.auth(AuthenticationRequest(usr_name = USER, pub_key = public_key))
 
 def update_host():
     global host_channel
@@ -102,11 +101,11 @@ def update_host():
     #En caso de que antes existiera un middleware activo, cerrar el canal
     if host_channel:
         host_channel.close()
-    host_services = dns_stub.get_known_services(KnownServicesRequest(get_first = True))    
+    resp = dns_stub.get_known_services(KnownServicesRequest(get_first = True))    
         
-    ip = host_services[0].split(":")[0]
+    ip = resp.services[0].split(":")[0]
     host_channel = grpc.insecure_channel(ip + ":5050")
-    auth_channel = grpc.insecure_channel(ip + "501")
+    auth_channel = grpc.insecure_channel(ip + ":5051")
     fs_stub = FileServiceStub(host_channel)
     auth_stub = AuthenticationServiceStub(auth_channel)
     
@@ -114,7 +113,6 @@ class SFTPTransactionDaemon:
     _UPLOAD_TRANSACTION = 0
     _DOWNLOAD_TRANSACTION = 1
     def __init__(self, transaction : str, srv_addr : str):
-        super().__init__(daemon=True)
         self._srv_addr = srv_addr
         
         assert transaction == self._UPLOAD_TRANSACTION or transaction == self._DOWNLOAD_TRANSACTION, "Id de transacción no válido"
@@ -164,6 +162,8 @@ class SFTPTransactionDaemon:
         if not private_key:
             print("El cliente no se ha autenticado")
             return
+        
+        print(f"{private_key}")
             
         self._transport.connect(username=USER, pkey=private_key)
             
@@ -174,8 +174,7 @@ class SFTPTransactionDaemon:
             
         channel = self._sftp.get_channel()
         channel.timeout = TIMEOUT
-        return channel
-                
+        return channel                
         
     def retry(self, block : BytesIO, filename : str):
         max_retries = 3
@@ -216,10 +215,9 @@ def get_new_server(transaction : int):
 
 def upload(archivo : Path, dest : str):
     tam_archivo, bloques = particionar_archivo(archivo, 1024*1024)
-    #Mover este try except a la interfaz
+    #Mover este try except a la interfaz    
     try:
         resp = fs_stub.subir_archivo(UploadRequest(nombre_archivo = archivo.name, tam_archivo = tam_archivo), timeout = TIMEOUT)
-
         match resp.ack:
             case UploadCodes._PRESENT_FILE.value:
                 print("Sobreescribir archivo?")
@@ -231,32 +229,29 @@ def upload(archivo : Path, dest : str):
                 return
             case UploadCodes._ABSENT_FILE.value:
                 print("Escribiendo el archivo")
-        idx = 0  
         filename = f"{dest}/{archivo.with_suffix("").name}" 
         threads = []
         for node in resp.nodes:
             daemon = SFTPTransactionDaemon(SFTPTransactionDaemon._UPLOAD_TRANSACTION, node.srv_addr)
-            
+            print(f"Enviando a {node.srv_addr}")
             threads.append(
-                daemon_pool.submit(daemon.run, bloques[idx : node.nblocks_to_use], idx, filename)
+                daemon_pool.submit(daemon.run, bloques[node.min : node.max], node.min, filename)
             )
-            idx += node.nblocks_to_use
             
         _, not_done = wait(threads, return_when="FIRST_EXCEPTION")
+        
         if len(not_done) > 0: #Algún hilo falló
-            print("La carga de archivos falló, intente de nuevo más tarde")
-        
-        
-            
+            print("La carga de archivos falló, intente de nuevo más tarde")    
     except grpc.RpcError as e:
         if e.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
             print("Middleware no responde, solicitando nuevo host")
             update_host()
+        else:
+            print(f"Error gRPC: {e}")
             return
-            
 def download(archivo : Path, target_dir : str = "."):
         try:
-            resp = fs_stub.descargar_archivo(FileRequest(nombre_archivo = archivo.name), timeout = TIMEOUT)
+            resp = fs_stub.descargar_archivo(FilenameRequest(nombre_archivo = archivo.name), timeout = TIMEOUT)
                 
             if not resp.chunks:
                 print("Error")
@@ -288,7 +283,7 @@ def download(archivo : Path, target_dir : str = "."):
                 return
 def delete(archivo : Path):
     try:
-        fs_stub.eliminar_archivo(FileRequest(nombre_archivo = archivo.name), timeout = TIMEOUT)
+        fs_stub.eliminar_archivo(FilenameRequest(nombre_archivo = archivo.name), timeout = TIMEOUT)
     except grpc.RpcError as e:
         if e.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
             print("Middleware no responde, solicitando nuevo host")
@@ -296,9 +291,12 @@ def delete(archivo : Path):
             return
             
 if __name__ == "__main__":
-    authenticate()
     update_host()
-    archivo = Path("prueba.txt")
+    authenticate()
+    
+    archivo = Path("prueba2.txt")
     dest = "upload"
     upload(archivo, dest)
+    while True:
+        pass
     #download(Path("subdir/prueba.txt"))

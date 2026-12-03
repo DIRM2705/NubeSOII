@@ -1,5 +1,6 @@
 from protos.middleware.fileservice_pb2_grpc import FileServiceServicer, add_FileServiceServicer_to_server
 from protos.middleware.fileservice_pb2 import UploadResponse, DownloadResponse, NodeData
+from protos.middleware.authservice_pb2_grpc import AuthenticationServiceServicer, add_AuthenticationServiceServicer_to_server 
 from protos.dns.dns_pb2 import ServerRequest, KnownServicesRequest
 from protos.dns.dns_pb2_grpc import DomainNameServiceStub
 from protos.server.server_pb2_grpc import NotifyMainServStub
@@ -52,7 +53,7 @@ class TreeBlock():
 	def get_max(self) -> tuple | None:
 		with self._tree_lock:
 			try:
-				max_key = self._tree_block.keys(-1)
+				max_key = self._tree_block.keys()[-1]
 				max_ = self._tree_block[max_key].pop()
 				if not self._tree_block[max_key]:
 					del self._tree_block[max_key]
@@ -79,7 +80,9 @@ class FileService(FileServiceServicer):
 			file_status = File_table.get(filename, [0,0, []]) # TODO
 			if file_status[1] == DIRTY_FILE:
 				return UploadResponse(ack=UploadCodes._IN_USE.value, nodes=[])
-			File_table[filename][1] = DIRTY_FILE
+
+			file_status[1] = DIRTY_FILE
+			File_table[filename] = file_status
 		
 		if file_status[0] != 0: #El archivo existe porque tiene bloques
 			results = known_servs.multicast(file_status[-1], "get_file_info", FileRequest(filename=filename))
@@ -105,10 +108,9 @@ class FileService(FileServiceServicer):
 			else:
 				# Falta condicion para cuando se expanda el archivo existente
 				needed_blocks -= file_status[0]	
-				return self.distribute(needed_blocks, reupload=True)
-						
+				return self.distribute(needed_blocks, filename, reupload=True)		
 		#El archivo no existía, verificar tamaño del archivo
-		return self.distribute(needed_blocks)
+		return self.distribute(needed_blocks, filename)
 		
 	def confirm_upload(self, request, context):
 		with file_table_lock:
@@ -124,7 +126,7 @@ class FileService(FileServiceServicer):
 				resp = known_servs.multicast(addresses, "rollback", FileRequest(filename = request.filename))
 		return Empty
 			
-	def distribute(needed_blocks, filename : str, reupload=False):
+	def distribute(self, needed_blocks : int, filename : str, reupload=False):
 		global total_free_blocks
 		with total_free_blocks_lock:
 			if total_free_blocks - needed_blocks < 0:
@@ -138,21 +140,26 @@ class FileService(FileServiceServicer):
 		global tree_block
 		dist_nodes = []
 		# Seleccion de nodos por Worst-Fit
+		min_block = 0
 		while needed_blocks != 0:
-			free_blocks, total_blocks, srv_addr = tree_block.get_max()
+			free_blocks, srv_info = tree_block.get_max()
+			total_blocks, srv_addr = srv_info
 			file_block_used = min(needed_blocks, free_blocks)
+   
+			max_block = min_block + file_block_used - 1
 				
-			dist_nodes.append(NodeData(srv_addr=srv_addr, nblocks_to_use=file_block_used))
+			dist_nodes.append(NodeData(srv_addr=srv_addr, min=min_block, max=max_block))
+   
+			min_block += file_block_used
 			File_table[filename][2].append(srv_addr)
 			needed_blocks -= file_block_used
 				
 			if free_blocks > file_block_used:
 				free_blocks -= file_block_used
-				used_blocks += file_block_used
 				# Hacer PING para actualizar bajo demanda
 				tree_block.insert(free_blocks, (total_blocks, srv_addr))
 		exist = UploadCodes._PRESENT_FILE if reupload else UploadCodes._ABSENT_FILE	
-		return UploadResponse(ack=exist, nodes=dist_nodes)
+		return UploadResponse(ack=exist.value, nodes=dist_nodes)
 
 	def descargar_archivo(self, request, context):
 		with file_table_lock:

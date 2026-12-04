@@ -163,18 +163,16 @@ class ConsistencyDaemon(Thread):
                             
                             
                             with replica_lock:
-                                local_path = "./upload/" + file.name
-                                remote_path = local_path + ".bak"
-                                print(local_path)
-                                print(remote_path)
-                                if replica_sftp:
-                                    try:
-                                        replica_sftp.put(
-                                            local_path,
+                                with open(file) as f:
+                                    remote_path = f.name + ".bak"
+                                    if replica_sftp:
+                                        try:
+                                            replica_sftp.put(
+                                            f,
                                             remote_path
                                         )
-                                    except Exception as e:
-                                        print(f"Error al replicar: {e}")
+                                        except Exception as e:
+                                            print(f"Error al replicar: {e}")
                         case "DELETE":
                             delete_from(num_block, file_table[root_name])
                             

@@ -293,6 +293,8 @@ class StorageDaemon(Thread):
 				for serv, alive in zip(resp.services, resp.alive)
 				if alive
 			}
+   
+			
 
 			# 1. Eliminar servidores inactivos.
 			for serv in replica_cl.to_list():
@@ -309,13 +311,14 @@ class StorageDaemon(Thread):
 						Empty(),
 						replica_serv
 					)
-
-					with file_table_lock:
-						for filename in response.files:
-							File_table[filename][-1] = [
-								replica_serv if x == serv else x
-								for x in File_table[filename][-1]
-							]
+     
+					if response:
+						with file_table_lock:
+							for filename in response.files:
+								File_table[filename][-1] = [
+									replica_serv if x == serv else x
+									for x in File_table[filename][-1]
+								]
 
 					replica_cl.remove(serv)
 
@@ -330,7 +333,7 @@ class StorageDaemon(Thread):
 					previous_serv = replica_cl.insert_at_end(serv)
 
 					# Si existe un servidor anterior, actualizar réplica.
-					if previous_serv != "":
+					if previous_serv != "" and previous_serv != serv:
 						known_servs.call_srv(
 							"update_replica",
 							ReplicaRequest(replica_ip=previous_serv),
@@ -368,14 +371,12 @@ def serve():
         return
     
     global known_servs
-    known_servs = GRPCChannelMannager(resp.services, NotifyMainServStub)
-    #middle_ip = stub.get_known_services(KnownServicesRequest(get_first = True)) #Verifica si ya hay un middleware
+    known_servs = GRPCChannelMannager(resp.services, resp.alive, NotifyMainServStub)
     
-    #if middle_ip == "":
-    notifyArrival(ip_local)
-     
     daemon = StorageDaemon(channel, stub)
     daemon.start() #Invoca al demonio 😈
+    
+    notifyArrival(ip_local)
     
     fs_server = grpc.server(futures.ThreadPoolExecutor(max_workers=config['Connections'].getint('fs_workers')))
     fs_servicer = FileService()

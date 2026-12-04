@@ -25,15 +25,22 @@ class ServerStatusCodes:
     _DEAD = False
  
 class GRPCChannelMannager:
-    def __init__(self, servers, stub_class):
+    def __init__(self, servers, alive, stub_class):
+        alive_servers = [
+            server for server, status in zip(servers, alive)
+            if status is True
+        ]
+
         self._channels = {
-			server : grpc.insecure_channel(server) for server in servers
-		}
-        
+            server: grpc.insecure_channel(server)
+            for server in alive_servers
+        }
+
         self._stubs = {
-			server : stub_class(channel) for server, channel in self._channels.items()
-		}
-        
+            server: stub_class(channel)
+            for server, channel in self._channels.items()
+        }
+
         self._known_servers_lock = Lock()
         self._executor = ThreadPoolExecutor(max_workers=10)
        
@@ -53,20 +60,23 @@ class GRPCChannelMannager:
                     
                 elif not alive[i] and server in keys:
                     self._channels[server].close()
-                    self._channels.pop(server)
-                    self._stubs.pop(server)
+                    del self._channels[server]
+                    del self._stubs[server]
+                    
+                    print(f"Se eliminó {server} de los servidores activos: {self._stubs}")
         
     def call_srv(self, method_name : str, request, srv_ip : str) -> any:
-        if srv_ip not in self._stubs.keys():
-            raise KeyError("Ese servidor grcp no está registrado")
-        
-        call = getattr(self._stubs[srv_ip], method_name)
-        
-        try:
-            return srv_ip, call(request, timeout = 5)
-        except grpc.RpcError as e:
-            print(e)
-            return None
+        with self._known_servers_lock:
+            if srv_ip not in self._stubs.keys():
+                return srv_ip, None
+            
+            call = getattr(self._stubs[srv_ip], method_name)
+            
+            try:
+                return srv_ip, call(request, timeout = 5)
+            except grpc.RpcError as e:
+                print("Error en la llamada al servidor: ", e)
+                return srv_ip, None
         
     def multicast(self, group : list[str], method_name : str, request):
         futuros = [self._executor.submit(self.call_srv, method_name, request, ip) for ip in group]

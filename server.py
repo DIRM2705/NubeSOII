@@ -118,21 +118,21 @@ class FileWatchdog(FileSystemEventHandler):
         
     def on_closed(self, event):
         path = Path(event.src_path)
-        global total_blocks
+        global used_blocks
         if path.suffix == ".temp": #Al crear el archivo temporal
             # Verifica si reemplazará un archivo
             if not Path(config["Filesystem"]['blocks_path'] + path.name.removesuffix(".temp")).exists():
                 with file_table_lock:
-                    total_blocks += 1
+                    used_blocks += 1
         
             
     def on_deleted(self, event):
-        global total_blocks
+        global used_blocks
         path = Path(event.src_path)
         if path.suffix == ".temp" or path.suffix == ".bak": #Se eliminó un archivo temporal
             return
         with file_table_lock:
-            total_blocks -= 1
+            used_blocks -= 1
         self.event_queue.put(("DELETE", path))
            
 class ConsistencyDaemon(Thread):

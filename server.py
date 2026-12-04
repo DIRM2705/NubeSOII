@@ -1,7 +1,7 @@
 from protos.dns.dns_pb2_grpc import DomainNameServiceStub
 from protos.dns.dns_pb2 import ServerRequest
 from protos.server.server_pb2_grpc import NotifyMainServServicer, add_NotifyMainServServicer_to_server
-from protos.server.server_pb2 import InfoResponse, FileInfoResponse, BlocksDeletionResponse, ChunkMsg, OverwritingResponse
+from protos.server.server_pb2 import InfoResponse, FileInfoResponse, BlocksDeletionResponse, ChunkMsg, OverwritingResponse, ReviveFilesResponse
 from concurrent import futures
 import grpc
 import os
@@ -14,7 +14,8 @@ from queue import Queue
 from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
 from shared import BLOCK_SIZE
-import shutil
+from google.protobuf.empty_pb2 import Empty
+import paramiko
 
 middle_ip = ""
 config = configparser.ConfigParser()
@@ -25,8 +26,9 @@ used_blocks = 0
 file_table_lock = Lock()
 file_table = {} # {filename: [chunks]}
 
-role_lock = Lock()
-allow_passive = config["Server"].getboolean("allow_passive")
+replica_sftp = None
+replica_ssh = None
+replica_lock = Lock()
 
 class Chunk:
     def __init__(self, initial_value : int):
@@ -79,11 +81,11 @@ def binary_search(value : int, chunks : list[Chunk]) -> tuple[bool, int]:
         mid = (lo + high) // 2
     
     #No se encontró ningún chunk   
-    return False, min
+    return False, lo
 
 def binary_fit(value : int, chunks : list):
     if len(chunks) == 0: #Lista vacía
-        chunks = [Chunk(value)]
+        chunks.append(Chunk(value))
         return
     
     found, insert_val = binary_search(value, chunks)
@@ -93,6 +95,7 @@ def binary_fit(value : int, chunks : list):
         chunks.insert(insert_val, new_chunk)
         
 def delete_from(value : int, chunks : list[Chunk]):
+    global used_blocks
     if value < chunks[0].min or value > chunks[-1].max:
         return #Posiblemente ya se eliminó
     
@@ -107,16 +110,29 @@ def delete_from(value : int, chunks : list[Chunk]):
 class FileWatchdog(FileSystemEventHandler):
     event_queue = Queue()
     
-    def on_closed(self, event):
-        path = Path(event.src_path)
-        if path.suffix == ".temp" or path.suffix == ".bak": #Se creó un archivo temporal
+    def on_moved(self, event):
+        path = Path(event.dest_path)
+        if path.suffix == ".bak": #Se movió un archivo de respaldo
             return
         self.event_queue.put(("MODIFY", path))
+        
+    def on_closed(self, event):
+        path = Path(event.src_path)
+        global total_blocks
+        if path.suffix == ".temp": #Al crear el archivo temporal
+            # Verifica si reemplazará un archivo
+            if not Path(config["Filesystem"]['blocks_path'] + path.name.removesuffix(".temp")).exists():
+                with file_table_lock:
+                    total_blocks += 1
+        
             
     def on_deleted(self, event):
+        global total_blocks
         path = Path(event.src_path)
         if path.suffix == ".temp" or path.suffix == ".bak": #Se eliminó un archivo temporal
             return
+        with file_table_lock:
+            total_blocks -= 1
         self.event_queue.put(("DELETE", path))
            
 class ConsistencyDaemon(Thread):
@@ -130,6 +146,8 @@ class ConsistencyDaemon(Thread):
             #Extrae la siguiente operación
             operation, file = self._watchdog.event_queue.get()
             
+            print(f"[{operation}] - {file.name}")
+            
             try:
                 num_block =file.name.split("_")[-1]
                 root_name = file.name.removesuffix("_"+num_block)
@@ -139,31 +157,36 @@ class ConsistencyDaemon(Thread):
                 with file_table_lock:
                     match operation:
                         case "MODIFY":
-                            used_blocks += 1
-                            #El archivo ya había sido creado, es decir, solo se modificó
-                            if root_name in file_table.keys():
-                                binary_fit(num_block, file_table[root_name])
-                                print(file_table)
-                                continue
-                                                
-                            #El archivo no existía, entonces se crea
-                            file_table[root_name] = [Chunk(num_block)]
-                            print(file_table)
+                            file_table.setdefault(root_name, [])
+                            binary_fit(num_block, file_table[root_name])
+                            print(f"Insertado archivo, chunks: {file_table[root_name]}")
                             
-                            if allow_passive:
-                                shutil.copyfile(self._observed_path, file.name.with_suffix(".bak"))
-                                
+                            
+                            with replica_lock:
+                                if replica_sftp:
+                                    try:
+                                        replica_sftp.put(
+                                            file,
+                                            file.with_suffix(".bak")
+                                        )
+                                    except:
+                                        print("Error al replicar")
+   
                         case "DELETE":
-                            used_blocks -= 1
-                            delete_from(num_block)
+                            delete_from(num_block, file_table[root_name])
                             
                             #Se borró el archivo completo
                             if len(file_table[root_name]) == 0:
                                 del file_table[root_name]
                                 
-                            if allow_passive:
-                                back_file = Path(file.name.with_suffix(".bak"))
-                                back_file.unlink()
+                            with replica_lock:
+                                if replica_sftp:
+                                    try:
+                                        replica_sftp.remove(
+                                            file.with_suffix(".bak")
+                                        )
+                                    except:
+                                        print("Error al replicar")
             finally:
                 self._watchdog.event_queue.task_done()
                 
@@ -179,19 +202,17 @@ class ConsistencyDaemon(Thread):
                     
                     used_blocks += 1 #Se encontró un bloque sano
                     
-                    if root_name in file_table.keys():
-                        file_table[root_name][0] = min(file_table[root_name][0], num_block)
-                        file_table[root_name][1] = max(file_table[root_name][1], num_block)
-                        continue
+                    if root_name not in file_table:
+                        file_table[root_name] = []
+                        
+                    binary_fit(num_block, file_table[root_name])
                                                                     
-                    #El archivo no existía, entonces se crea
-                    file_table[root_name] = [num_block, num_block]
                 except ValueError:
                     #Este error se lanza cuando no se puede convertir el num_block por tener una extensión
                     print(f"El archivo {file.name} no debería existir. Borrando")           
                     file.unlink()
                     
-            print(file_table)                   
+            print("Archivos recuperados:", file_table)                   
                 
     def run(self):
         observer = Observer()
@@ -220,19 +241,20 @@ class Notifier(NotifyMainServServicer):
     
     def get_file_info(self, request, context):
         with file_table_lock:
-            chunk_list = []
-            for chunk in file_table.get(request.filename, []):
-                chunk_list.append(ChunkMsg(min_block = chunk.min, max_block = chunk.max))
-                
             free_blocks = total_blocks - used_blocks
+            
+            if request.filename not in file_table.keys():
+                return FileInfoResponse(chunk_list=[], remain_blocks = free_blocks)
+            print(f"Datos para {request.filename}:", file_table[request.filename])
+            chunk_list = []
+            
+            for chunk in file_table[request.filename]:
+                chunk_list.append(ChunkMsg(min_block = chunk.min, max_block = chunk.max))
             
         return FileInfoResponse(chunk_list = chunk_list, remain_blocks = free_blocks)
     
     def commit_file(self, request, context):
-        if request.filename not in file_table.keys():
-            return OverwritingResponse(written_blocks = 0, real_free_blocks = total_blocks - used_blocks)
-        
-        path = config['Filesystem']['blocks_path']
+        path = Path(config['Filesystem']['blocks_path'])
 
         files = list(path.iterdir())
 
@@ -255,7 +277,7 @@ class Notifier(NotifyMainServServicer):
     
     def rollback_file(self, request, context):
         if request.filename not in file_table.keys():
-            return OverwritingResponse(written_blocks = -1, real_free_blocks = total_blocks - used_blocks)
+            return OverwritingResponse(written_blocks = 0, real_free_blocks = total_blocks - used_blocks)
         
         path = Path(config['Filesystem']['blocks_path'])
         
@@ -265,8 +287,7 @@ class Notifier(NotifyMainServServicer):
             if f.is_file() and f.name.startwith(request.filename) and f.name.endswith(".temp"):
                 f.unlink()
                 written_blocks += 1
-        with file_table_lock:  
-            print(total_blocks, used_blocks)        
+        with file_table_lock:       
             return OverwritingResponse(written_blocks = written_blocks, real_free_blocks = total_blocks - used_blocks)
         
     def delete_file(self, request, context):
@@ -276,7 +297,6 @@ class Notifier(NotifyMainServServicer):
         path = config['Filesystem']['blocks_path'] + request.filename + "_"
         blocks = sorted(request.blocks, reverse=True) #Ordena de mayor a menor
         
-        prev_blocks = total_blocks-used_blocks
         print(f"Eliminando {blocks}")
         
         with file_table_lock:
@@ -287,7 +307,48 @@ class Notifier(NotifyMainServServicer):
                 full_path = path + block
                 os.remove(full_path)
         
-        return BlocksDeletionResponse(remain_blocks=total_blocks-used_blocks, previous_free_blocks = prev_blocks, total_blocks = total_blocks)
+        return BlocksDeletionResponse(remain_blocks=total_blocks-used_blocks)
+    
+    def update_replica(self, request, context):
+        USR = "usr1"
+        PASS = "hardpassword1234*"
+        
+        replica_ip = request.replica_ip.split(":")[0]
+    
+        
+        global replica_sftp
+        global replica_ssh
+        with replica_lock:
+            if replica_ssh is not None:
+                replica_ssh.close()
+            replica_ssh = paramiko.SSHClient()
+            replica_ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            
+            replica_ssh.connect(
+                hostname=replica_ip,
+                port=22,
+                username=USR,
+                key_filename="nube_key"
+            )
+            
+            if replica_sftp is not None:
+                replica_sftp.close()
+        
+            replica_sftp = replica_ssh.open_sftp()
+            
+        print(f"Replica establecida para {replica_ip}") 
+                   
+        
+        return Empty()
+    
+    def revive(self, request, context):
+        bak_files = list([f for f in Path("/path/to/directory").iterdir() if f.is_file() and f.name.endswith(".bak")])
+        files = set()
+        for file in bak_files:
+            file.rename(file.with_suffix(""))
+            files.add("_".join(file.name.split("_")[:-1]))
+        
+        return ReviveFilesResponse(files=files)
         
 def handle_notifications(ip, port):
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=1))
@@ -310,15 +371,7 @@ def startup():
 			s.connect(("8.8.8.8", 0)) # Asignar un puerto libre automaticamente
 			ip_local, puerto_local = s.getsockname()
 		
-		if config['Server'].getboolean("allow_passive"):
-			resp = stub.register_passive(
-       			PassiveServerRequest(
-              		ServerRequest(srv_ip = str(ip_local), srv_port = str(puerto_local)),
-                	ServerRequest(srv_ip = config["Server"]["monitored_ip"], srv_port = config["Server"]["monitored_port"])
-				)
-			)
-		else:
-			resp = stub.register(ServerRequest(srv_ip = str(ip_local), srv_port = str(puerto_local)))
+		resp = stub.register(ServerRequest(srv_ip = str(ip_local), srv_port = str(puerto_local)))
 		
 		if resp.ack != 1:
 			print(f"Error de registro {resp.ack}")

@@ -6,12 +6,6 @@ message ServerRequest // Servidor al DNS
     string srv_port = 2;
 }
 
-message PassiveServerRequest
-{
-    ServerRequest passive_server = 1;
-    ServerRequest active_monitored_server = 2;
-}
-
 message AckResponse
 {
     int32 ack = 1;
@@ -34,19 +28,11 @@ message KnownServicesResponse
     repeated bool alive = 2;
 }
 
-message MiddlewareRegisterResponse
-{
-    KnownServicesResponse known_services = 1;
-    string role = 2;
-}
-
 service DomainNameService
 {
     rpc register(ServerRequest) returns (IpResponse);
     
-    rpc register_main_srv(ServerRequest) returns (MiddlewareRegisterResponse);
-
-    rpc register_passive(ServerRequest) returns (IpResponse);
+    rpc register_main_srv(ServerRequest) returns (KnownServicesResponse);
 
     rpc delete_srv(ServerRequest) returns (AckResponse);
 

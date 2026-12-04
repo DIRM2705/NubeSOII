@@ -29,9 +29,10 @@ message NodeData
 message DownloadResponse
 {
     repeated NodeData chunks = 1;
+    int32 ack = 2;
 }
 
-message ConfirmUploadRequest
+message ConfirmRequest
 {
     bool status = 1;
     string filename = 2;
@@ -46,6 +47,8 @@ service FileService
 
     rpc eliminar_archivo(FilenameRequest) returns (google.protobuf.Empty);
     
-    rpc confirm_upload(ConfirmUploadRequest) returns (google.protobuf.Empty);
+    rpc confirm_upload(ConfirmRequest) returns (google.protobuf.Empty);
+
+    rpc confirm_download(ConfirmRequest) returns (google.protobuf.Empty);
 }
 

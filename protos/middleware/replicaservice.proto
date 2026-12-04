@@ -1,0 +1,8 @@
+syntax = "proto3";
+
+import "google/protobuf/empty.proto"
+
+service ReplicaService
+{
+    rpc commit_notify(google.protobuf.Empty) returns (google.protobuf.Empty);
+}

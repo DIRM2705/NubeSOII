@@ -13,6 +13,13 @@ class UploadCodes(Enum):
 	_OUT_STORAGE = -1
 	_IN_USE = -2
  
+class DownloadCodes(Enum):
+    # success
+    _READY_TO_DOWNLOAD = 1
+    # fail
+    _ABSENT_FILE = -1
+    _IN_USE = -2
+ 
 class ServerStatusCodes:
     _ALIVE = True
     _DEAD = False
@@ -29,7 +36,12 @@ class GRPCChannelMannager:
         
         self._known_servers_lock = Lock()
         self._executor = ThreadPoolExecutor(max_workers=10)
-        
+       
+    def get_addrs(self):
+        with self._known_servers_lock:
+            return self._channels.keys() 
+    
+    
     def update_servers(self, servers : list, alive : list, stub_class):
         with self._known_servers_lock:
             keys = self._channels.keys()

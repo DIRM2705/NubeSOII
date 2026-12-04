@@ -24,7 +24,7 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\rdns/dns.proto\"1\n\rServerRequest\x12\x0e\n\x06srv_ip\x18\x01 \x01(\t\x12\x10\n\x08srv_port\x18\x02 \x01(\t\"o\n\x14PassiveServerRequest\x12&\n\x0epassive_server\x18\x01 \x01(\x0b\x32\x0e.ServerRequest\x12/\n\x17\x61\x63tive_monitored_server\x18\x02 \x01(\x0b\x32\x0e.ServerRequest\"\x1a\n\x0b\x41\x63kResponse\x12\x0b\n\x03\x61\x63k\x18\x01 \x01(\x05\"%\n\nIpResponse\x12\n\n\x02ip\x18\x01 \x01(\t\x12\x0b\n\x03\x61\x63k\x18\x02 \x01(\x05\")\n\x14KnownServicesRequest\x12\x11\n\tget_first\x18\x01 \x01(\x08\"8\n\x15KnownServicesResponse\x12\x10\n\x08services\x18\x01 \x03(\t\x12\r\n\x05\x61live\x18\x02 \x03(\x08\"Z\n\x1aMiddlewareRegisterResponse\x12.\n\x0eknown_services\x18\x01 \x01(\x0b\x32\x16.KnownServicesResponse\x12\x0c\n\x04role\x18\x02 \x01(\t2\xa0\x02\n\x11\x44omainNameService\x12\'\n\x08register\x12\x0e.ServerRequest\x1a\x0b.IpResponse\x12@\n\x11register_main_srv\x12\x0e.ServerRequest\x1a\x1b.MiddlewareRegisterResponse\x12/\n\x10register_passive\x12\x0e.ServerRequest\x1a\x0b.IpResponse\x12*\n\ndelete_srv\x12\x0e.ServerRequest\x1a\x0c.AckResponse\x12\x43\n\x12get_known_services\x12\x15.KnownServicesRequest\x1a\x16.KnownServicesResponseb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\rdns/dns.proto\"1\n\rServerRequest\x12\x0e\n\x06srv_ip\x18\x01 \x01(\t\x12\x10\n\x08srv_port\x18\x02 \x01(\t\"\x1a\n\x0b\x41\x63kResponse\x12\x0b\n\x03\x61\x63k\x18\x01 \x01(\x05\"%\n\nIpResponse\x12\n\n\x02ip\x18\x01 \x01(\t\x12\x0b\n\x03\x61\x63k\x18\x02 \x01(\x05\")\n\x14KnownServicesRequest\x12\x11\n\tget_first\x18\x01 \x01(\x08\"8\n\x15KnownServicesResponse\x12\x10\n\x08services\x18\x01 \x03(\t\x12\r\n\x05\x61live\x18\x02 \x03(\x08\x32\xea\x01\n\x11\x44omainNameService\x12\'\n\x08register\x12\x0e.ServerRequest\x1a\x0b.IpResponse\x12;\n\x11register_main_srv\x12\x0e.ServerRequest\x1a\x16.KnownServicesResponse\x12*\n\ndelete_srv\x12\x0e.ServerRequest\x1a\x0c.AckResponse\x12\x43\n\x12get_known_services\x12\x15.KnownServicesRequest\x1a\x16.KnownServicesResponseb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -33,18 +33,14 @@ if not _descriptor._USE_C_DESCRIPTORS:
   DESCRIPTOR._loaded_options = None
   _globals['_SERVERREQUEST']._serialized_start=17
   _globals['_SERVERREQUEST']._serialized_end=66
-  _globals['_PASSIVESERVERREQUEST']._serialized_start=68
-  _globals['_PASSIVESERVERREQUEST']._serialized_end=179
-  _globals['_ACKRESPONSE']._serialized_start=181
-  _globals['_ACKRESPONSE']._serialized_end=207
-  _globals['_IPRESPONSE']._serialized_start=209
-  _globals['_IPRESPONSE']._serialized_end=246
-  _globals['_KNOWNSERVICESREQUEST']._serialized_start=248
-  _globals['_KNOWNSERVICESREQUEST']._serialized_end=289
-  _globals['_KNOWNSERVICESRESPONSE']._serialized_start=291
-  _globals['_KNOWNSERVICESRESPONSE']._serialized_end=347
-  _globals['_MIDDLEWAREREGISTERRESPONSE']._serialized_start=349
-  _globals['_MIDDLEWAREREGISTERRESPONSE']._serialized_end=439
-  _globals['_DOMAINNAMESERVICE']._serialized_start=442
-  _globals['_DOMAINNAMESERVICE']._serialized_end=730
+  _globals['_ACKRESPONSE']._serialized_start=68
+  _globals['_ACKRESPONSE']._serialized_end=94
+  _globals['_IPRESPONSE']._serialized_start=96
+  _globals['_IPRESPONSE']._serialized_end=133
+  _globals['_KNOWNSERVICESREQUEST']._serialized_start=135
+  _globals['_KNOWNSERVICESREQUEST']._serialized_end=176
+  _globals['_KNOWNSERVICESRESPONSE']._serialized_start=178
+  _globals['_KNOWNSERVICESRESPONSE']._serialized_end=234
+  _globals['_DOMAINNAMESERVICE']._serialized_start=237
+  _globals['_DOMAINNAMESERVICE']._serialized_end=471
 # @@protoc_insertion_point(module_scope)

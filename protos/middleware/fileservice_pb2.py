@@ -25,7 +25,7 @@ _sym_db = _symbol_database.Default()
 from google.protobuf import empty_pb2 as google_dot_protobuf_dot_empty__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1cmiddleware/fileservice.proto\x1a\x1bgoogle/protobuf/empty.proto\"<\n\rUploadRequest\x12\x16\n\x0enombre_archivo\x18\x01 \x01(\t\x12\x13\n\x0btam_archivo\x18\x02 \x01(\x05\")\n\x0f\x46ilenameRequest\x12\x16\n\x0enombre_archivo\x18\x01 \x01(\t\"7\n\x0eUploadResponse\x12\x18\n\x05nodes\x18\x01 \x03(\x0b\x32\t.NodeData\x12\x0b\n\x03\x61\x63k\x18\x02 \x01(\x05\"6\n\x08NodeData\x12\x10\n\x08srv_addr\x18\x01 \x01(\t\x12\x0b\n\x03min\x18\x02 \x01(\x05\x12\x0b\n\x03max\x18\x03 \x01(\x05\"-\n\x10\x44ownloadResponse\x12\x19\n\x06\x63hunks\x18\x01 \x03(\x0b\x32\t.NodeData\"J\n\x14\x43onfirmUploadRequest\x12\x0e\n\x06status\x18\x01 \x01(\x08\x12\x10\n\x08\x66ilename\x18\x02 \x01(\t\x12\x10\n\x08srv_addr\x18\x03 \x03(\t2\xf8\x01\n\x0b\x46ileService\x12\x30\n\rsubir_archivo\x12\x0e.UploadRequest\x1a\x0f.UploadResponse\x12\x38\n\x11\x64\x65scargar_archivo\x12\x10.FilenameRequest\x1a\x11.DownloadResponse\x12<\n\x10\x65liminar_archivo\x12\x10.FilenameRequest\x1a\x16.google.protobuf.Empty\x12?\n\x0e\x63onfirm_upload\x12\x15.ConfirmUploadRequest\x1a\x16.google.protobuf.Emptyb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1cmiddleware/fileservice.proto\x1a\x1bgoogle/protobuf/empty.proto\"<\n\rUploadRequest\x12\x16\n\x0enombre_archivo\x18\x01 \x01(\t\x12\x13\n\x0btam_archivo\x18\x02 \x01(\x05\")\n\x0f\x46ilenameRequest\x12\x16\n\x0enombre_archivo\x18\x01 \x01(\t\"7\n\x0eUploadResponse\x12\x18\n\x05nodes\x18\x01 \x03(\x0b\x32\t.NodeData\x12\x0b\n\x03\x61\x63k\x18\x02 \x01(\x05\"6\n\x08NodeData\x12\x10\n\x08srv_addr\x18\x01 \x01(\t\x12\x0b\n\x03min\x18\x02 \x01(\x05\x12\x0b\n\x03max\x18\x03 \x01(\x05\":\n\x10\x44ownloadResponse\x12\x19\n\x06\x63hunks\x18\x01 \x03(\x0b\x32\t.NodeData\x12\x0b\n\x03\x61\x63k\x18\x02 \x01(\x05\"D\n\x0e\x43onfirmRequest\x12\x0e\n\x06status\x18\x01 \x01(\x08\x12\x10\n\x08\x66ilename\x18\x02 \x01(\t\x12\x10\n\x08srv_addr\x18\x03 \x03(\t2\xaf\x02\n\x0b\x46ileService\x12\x30\n\rsubir_archivo\x12\x0e.UploadRequest\x1a\x0f.UploadResponse\x12\x38\n\x11\x64\x65scargar_archivo\x12\x10.FilenameRequest\x1a\x11.DownloadResponse\x12<\n\x10\x65liminar_archivo\x12\x10.FilenameRequest\x1a\x16.google.protobuf.Empty\x12\x39\n\x0e\x63onfirm_upload\x12\x0f.ConfirmRequest\x1a\x16.google.protobuf.Empty\x12;\n\x10\x63onfirm_download\x12\x0f.ConfirmRequest\x1a\x16.google.protobuf.Emptyb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -41,9 +41,9 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_NODEDATA']._serialized_start=223
   _globals['_NODEDATA']._serialized_end=277
   _globals['_DOWNLOADRESPONSE']._serialized_start=279
-  _globals['_DOWNLOADRESPONSE']._serialized_end=324
-  _globals['_CONFIRMUPLOADREQUEST']._serialized_start=326
-  _globals['_CONFIRMUPLOADREQUEST']._serialized_end=400
-  _globals['_FILESERVICE']._serialized_start=403
-  _globals['_FILESERVICE']._serialized_end=651
+  _globals['_DOWNLOADRESPONSE']._serialized_end=337
+  _globals['_CONFIRMREQUEST']._serialized_start=339
+  _globals['_CONFIRMREQUEST']._serialized_end=407
+  _globals['_FILESERVICE']._serialized_start=410
+  _globals['_FILESERVICE']._serialized_end=713
 # @@protoc_insertion_point(module_scope)

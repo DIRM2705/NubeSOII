@@ -52,7 +52,12 @@ class FileServiceStub:
                 _registered_method=True)
         self.confirm_upload = channel.unary_unary(
                 '/FileService/confirm_upload',
-                request_serializer=fileservice_pb2.ConfirmUploadRequest.SerializeToString,
+                request_serializer=fileservice_pb2.ConfirmRequest.SerializeToString,
+                response_deserializer=google_dot_protobuf_dot_empty__pb2.Empty.FromString,
+                _registered_method=True)
+        self.confirm_download = channel.unary_unary(
+                '/FileService/confirm_download',
+                request_serializer=fileservice_pb2.ConfirmRequest.SerializeToString,
                 response_deserializer=google_dot_protobuf_dot_empty__pb2.Empty.FromString,
                 _registered_method=True)
 
@@ -84,6 +89,12 @@ class FileServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def confirm_download(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_FileServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -104,7 +115,12 @@ def add_FileServiceServicer_to_server(servicer, server):
             ),
             'confirm_upload': grpc.unary_unary_rpc_method_handler(
                     servicer.confirm_upload,
-                    request_deserializer=fileservice_pb2.ConfirmUploadRequest.FromString,
+                    request_deserializer=fileservice_pb2.ConfirmRequest.FromString,
+                    response_serializer=google_dot_protobuf_dot_empty__pb2.Empty.SerializeToString,
+            ),
+            'confirm_download': grpc.unary_unary_rpc_method_handler(
+                    servicer.confirm_download,
+                    request_deserializer=fileservice_pb2.ConfirmRequest.FromString,
                     response_serializer=google_dot_protobuf_dot_empty__pb2.Empty.SerializeToString,
             ),
     }
@@ -214,7 +230,34 @@ class FileService:
             request,
             target,
             '/FileService/confirm_upload',
-            fileservice_pb2.ConfirmUploadRequest.SerializeToString,
+            fileservice_pb2.ConfirmRequest.SerializeToString,
+            google_dot_protobuf_dot_empty__pb2.Empty.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def confirm_download(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/FileService/confirm_download',
+            fileservice_pb2.ConfirmRequest.SerializeToString,
             google_dot_protobuf_dot_empty__pb2.Empty.FromString,
             options,
             channel_credentials,

@@ -1,7 +1,7 @@
 from pathlib import Path
 import grpc
 from protos.middleware.fileservice_pb2_grpc import FileServiceStub
-from protos.middleware.fileservice_pb2 import UploadRequest, FilenameRequest, ConfirmUploadRequest
+from protos.middleware.fileservice_pb2 import UploadRequest, FilenameRequest, ConfirmRequest
 from protos.middleware.authservice_pb2_grpc import AuthenticationServiceStub
 from protos.middleware.authservice_pb2 import AuthenticationRequest
 from protos.dns.dns_pb2_grpc import DomainNameServiceStub
@@ -10,7 +10,7 @@ import paramiko
 from io import BytesIO
 from dotenv import load_dotenv
 import os
-from shared import UploadCodes
+from shared import UploadCodes, DownloadCodes
 import socket
 from concurrent.futures import ThreadPoolExecutor, wait
 import configparser
@@ -81,10 +81,7 @@ def authenticate():
             f.write(public_pem)
             
     private_key = paramiko.Ed25519Key.from_private_key_file(PRIVATE_KEY_FILE)
-                    
-        #with open(PRIVATE_KEY_FILE.name + ".pub", "r") as f:
-        #    public_key = f.read()
-            
+
     if not auth_stub:
         print("No se ha conectado con el servicio, por favor espere")
         update_host()
@@ -130,12 +127,15 @@ class SFTPTransactionDaemon:
             print(f"Ocurrió un error {e}")
             raise
         
+        print(blocks, initial_idx, base_filename)
+        
         for idx, block in enumerate(blocks, start=initial_idx):
             filename = base_filename + f"_{idx}"
+            print(filename)
             try:
                 match self._transaction:
                     case self._UPLOAD_TRANSACTION:
-                        self._sftp.putfo(block, filename)
+                        self._sftp.putfo(block, filename + ".temp")
                     case self._DOWNLOAD_TRANSACTION:
                         self._sftp.getfo(filename, block)
             except ConnectionRefusedError:
@@ -144,7 +144,7 @@ class SFTPTransactionDaemon:
                 return #Obtenemos luego un nuevo servidor
             except (socket.timeout, paramiko.SSHException, OSError, TimeoutError) as e:
                 print(f"Error: {e}, reintentando")
-                self._retry(block, filename)
+                self.retry(block, filename)
         
         self.free_resources()
 
@@ -163,8 +163,6 @@ class SFTPTransactionDaemon:
         if not private_key:
             print("El cliente no se ha autenticado")
             return
-        
-        print(f"{private_key}")
             
         self._transport.connect(username=USER, pkey=private_key)
             
@@ -187,7 +185,7 @@ class SFTPTransactionDaemon:
                     case self._UPLOAD_TRANSACTION:
                         self._sftp.putfo(block, filename)
                     case self._DOWNLOAD_TRANSACTION:
-                        self._sftp.getfo(filename, block)
+                        self._sftp.getfo(filename, BytesIO())
                 return
             except ConnectionRefusedError:
                 print("Conexión rechazada")
@@ -206,13 +204,6 @@ class SFTPTransactionDaemon:
         
         if self._transport:
             self._transport.close()
-            
-def get_new_server(transaction : int):
-    match transaction:
-        case SFTPTransactionDaemon._UPLOAD_TRANSACTION:
-            pass #TODO: solicitar nuevo espacio para bloques
-        case SFTPTransactionDaemon._DOWNLOAD_TRANSACTION:
-            pass # TODO: solicitar servidor de respaldo
 
 def upload(archivo : Path, dest : str):
     tam_archivo, bloques = particionar_archivo(archivo, 1024*1024)
@@ -235,9 +226,8 @@ def upload(archivo : Path, dest : str):
         addresses = []
         for node in resp.nodes:
             daemon = SFTPTransactionDaemon(SFTPTransactionDaemon._UPLOAD_TRANSACTION, node.srv_addr)
-            print(f"Enviando a {node.srv_addr}")
             threads.append(
-                daemon_pool.submit(daemon.run, bloques[node.min : node.max], node.min, filename)
+                daemon_pool.submit(daemon.run, bloques[node.min : node.max + 1], node.min, filename)
             )
             addresses.append(node.srv_addr)
             
@@ -245,16 +235,18 @@ def upload(archivo : Path, dest : str):
         
         
         for task in not_done:
+            print("Cancelando cargas")
             task.cancel() # Evita seguir mandando archivos
             
         for task in done:
             if task.exception():
                 print("La carga de archivos falló, intente de nuevo más tarde")  
-                fs_stub.confirm_upload(ConfirmUploadRequest(status=False, filename=archivo.name, srv_addr = addresses))
+                fs_stub.confirm_upload(ConfirmRequest(status=False, filename=archivo.name, srv_addr = addresses))
                 return
         
         #Todo salió bien
-        fs_stub.confirm_upload(ConfirmUploadRequest(status=True, filename=archivo.name, srv_addr = addresses))
+        fs_stub.confirm_upload(ConfirmRequest(status=True, filename=archivo.name, srv_addr = addresses))
+        print("Carga completada")
               
     except grpc.RpcError as e:
         if e.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
@@ -267,25 +259,41 @@ def download(archivo : Path, target_dir : str = "."):
         try:
             resp = fs_stub.descargar_archivo(FilenameRequest(nombre_archivo = archivo.name), timeout = TIMEOUT)
                 
-            if not resp.chunks:
-                print("Error")
-                return 
-            
-            blocks = [BytesIO() for _ in range(resp.num_bloques)] 
+            match resp.ack:
+                case DownloadCodes._ABSENT_FILE.value:
+                    print("El archivo no se encontró en el servidor")
+                    return
+                case DownloadCodes._IN_USE.value:
+                    print("El archivo se está sobreescribiendo")
+                    return
+                case DownloadCodes._READY_TO_DOWNLOAD.value:
+                    print("Descargando")
+                case _: 
+                    print(resp.ack)
+            blocks = [BytesIO() for _ in range(len(resp.chunks))] 
                 
             filename = f"{target_dir}/{archivo.name}"
             threads = []
+            print(len(resp.chunks))
             for chunk in resp.chunks:
                 daemon = SFTPTransactionDaemon(SFTPTransactionDaemon._DOWNLOAD_TRANSACTION, chunk.srv_addr)
                 threads.append(
-                    daemon_pool.submit(daemon.run, blocks[chunk.min : chunk.max], chunk.min, filename)
+                    daemon_pool.submit(daemon.run, blocks[chunk.min : chunk.max + 1], chunk.min, str(archivo.with_suffix("")))
                 )
                  
-            _, not_done = wait(threads, return_when="FIRST_EXCEPTION")
-            if len(not_done) > 0: #Algún hilo falló
-                del blocks #Elimina todos los bytes de los hilos
-                print("Error al descargar, intente de nuevo más tarde")
-                
+            done, not_done = wait(threads, return_when="FIRST_EXCEPTION")
+            
+            for task in not_done:
+                    print("Cancelando cargas")
+                    task.cancel() # Evita seguir mandando archivos
+                        
+            for task in done:
+                if task.exception():
+                    print("La descarga de archivos falló, intente de nuevo más tarde")  
+                    fs_stub.confirm_download(ConfirmRequest(status=False, filename=archivo.name, srv_addr = []))
+                    print(task.exception())
+                    return
+
             with open(filename, 'wb') as f:
                 for block in blocks:
                     block.seek(0)
@@ -294,6 +302,8 @@ def download(archivo : Path, target_dir : str = "."):
             if e.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
                 print("Middleware no responde, solicitando nuevo host")
                 update_host()
+            else:
+                print(f"Error grpc: {e}")
                 return
 def delete(archivo : Path):
     try:
@@ -308,9 +318,7 @@ if __name__ == "__main__":
     update_host()
     authenticate()
     
-    archivo = Path("prueba2.txt")
+    archivo = Path("prueba4.txt")
     dest = "upload"
-    upload(archivo, dest)
-    while True:
-        pass
-    #download(Path("subdir/prueba.txt"))
+    #upload(archivo, dest)
+    download(Path("upload/prueba4.txt"), target_dir="./prueba")

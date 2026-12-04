@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-// import "google/protobuf/empty.proto";
+import "google/protobuf/empty.proto";
 
 message Notification
 {
@@ -16,12 +16,6 @@ message InfoResponse
 message FileRequest
 {
     string filename = 1;
-}
-
-message BlocksDeletionRequest
-{
-    string filename = 1;
-    repeated int32 blocks = 2;
 }
 
 message ChunkMsg
@@ -45,15 +39,25 @@ message FileInfoResponse
 message BlocksDeletionResponse
 {
     int32 remain_blocks = 1;
-    int32 previous_free_blocks = 2;
-    int32 total_blocks = 3;
+}
+
+message ReplicaRequest
+{
+    string replica_ip = 1;
+}
+
+message ReviveFilesResponse
+{
+    repeated string files = 1;
 }
 
 service NotifyMainServ
 {
     rpc notify(Notification) returns (InfoResponse);
     rpc get_file_info(FileRequest) returns (FileInfoResponse);
-    rpc delete_file(BlocksDeletionRequest) returns (BlocksDeletionResponse);
+    rpc delete_file(FileRequest) returns (BlocksDeletionResponse);
     rpc commit_file(FileRequest) returns (OverwritingResponse);
     rpc rollback_file(FileRequest) returns (OverwritingResponse);
+    rpc update_replica(ReplicaRequest) returns (google.protobuf.Empty);
+    rpc revive(google.protobuf.Empty) returns (ReviveFilesResponse);
 }

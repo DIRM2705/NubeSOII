@@ -64,8 +64,8 @@ class GRPCChannelMannager:
                         self._stubs[server] = stub_class(channel)
 
                 # Hacer la llamada RPC fuera del bloqueo
-                result = self.call_srv("heartbeat", Empty(), server)
-                print(result)
+                _, result = self.call_srv("heartbeat", Empty(), server)
+                free_blocks += result.free_blocks
 
             else:
                 with self._known_servers_lock:

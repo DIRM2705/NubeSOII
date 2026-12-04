@@ -74,15 +74,16 @@ class TreeBlock():
 	
 	def get_max(self) -> tuple | None:
 		with self._tree_lock:
-			try:
-				max_key = self._tree_block.keys()[-1]
-				max_ = self._tree_block[max_key].pop()
-				if not self._tree_block[max_key]:
-					del self._tree_block[max_key]
-			except IndexError:
+			if not self._tree_block:
 				return None
-				
-		return max_key, max_	
+
+			max_key = self._tree_block.keys()[-1]
+			max_ = self._tree_block[max_key].pop()
+
+			if not self._tree_block[max_key]:
+				del self._tree_block[max_key]
+
+			return max_key, max_
 
 tree_block = TreeBlock()
 
@@ -182,11 +183,30 @@ class FileService(FileServiceServicer):
 		global tree_block
 		dist_nodes = existing_blocks.copy()
 		# Seleccion de nodos por Worst-Fit
-		while needed_blocks != 0:
+		while needed_blocks > 0:
       
 			free_blocks, srv_addr = tree_block.get_max()
 			while not known_servs.enabled(srv_addr):
 				free_blocks, srv_addr = tree_block.get_max()
+    
+			result = tree_block.get_max()
+
+			if result is None:
+				return UploadResponse(
+					ack=UploadCodes._OUT_STORAGE.value,
+					nodes=[]
+				)
+
+			free_blocks, srv_addr = result
+
+			while not known_servs.enabled(srv_addr):
+				result = tree_block.get_max()
+
+				if result is None:
+					return UploadResponse(
+						ack=UploadCodes._OUT_STORAGE.value,
+						nodes=[]
+					)
 
 			file_block_used = min(needed_blocks, free_blocks)
    

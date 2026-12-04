@@ -75,7 +75,7 @@ class GRPCChannelMannager:
             try:
                 return srv_ip, call(request, timeout = 5)
             except grpc.RpcError as e:
-                print("Error en la llamada al servidor: ", e)
+                print(f"Error en la llamada al servidor {srv_ip}: ", e)
                 return srv_ip, None
         
     def multicast(self, group : list[str], method_name : str, request):

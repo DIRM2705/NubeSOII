@@ -60,4 +60,5 @@ service NotifyMainServ
     rpc rollback_file(FileRequest) returns (OverwritingResponse);
     rpc update_replica(ReplicaRequest) returns (google.protobuf.Empty);
     rpc revive(google.protobuf.Empty) returns (ReviveFilesResponse);
+    rpc heartbeat(google.protobuf.Empty) returns (InfoResponse);
 }

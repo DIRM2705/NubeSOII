@@ -92,7 +92,6 @@ config.read("middleware.config")
 class FileService(FileServiceServicer):
 	
 	def subir_archivo(self, request, context):
-		global total_free_blocks
 		filename = request.nombre_archivo.rsplit('.', 1)[0]
 		file_size = request.tam_archivo
 	
@@ -131,7 +130,6 @@ class FileService(FileServiceServicer):
 		
 	def confirm_upload(self, request, context):
 		global File_table
-		global total_free_blocks
 		with file_table_lock:
 			if request.filename not in File_table.keys():
 				return Empty()
@@ -144,8 +142,6 @@ class FileService(FileServiceServicer):
 				for srv_addr, node_data in resp:
 					File_table[request.filename][-1].add(srv_addr)
 					file_blocks += node_data.written_blocks
-				with total_free_blocks_lock:
-					total_free_blocks -= file_blocks - File_table[request.filename][0]
 				File_table[request.filename][0] = file_blocks
 			else: #Algún bloque no se subió
 				resp = known_servs.multicast(addresses, "rollback_file", FileRequest(filename = root_filename))
@@ -156,9 +152,6 @@ class FileService(FileServiceServicer):
 					tree_block.remove(srv_addr)
 					tree_block.insert(node_data.real_free_blocks, srv_addr)
 					deleted_blocks += node_data.written_blocks
-				with total_free_blocks_lock:
-					total_free_blocks += deleted_blocks - File_table[request.filename][0]
-			
 			print("Carga confirmada:", File_table[request.filename])
 			if File_table[request.filename][0] == 0:
 				del File_table[request.filename]
@@ -185,7 +178,6 @@ class FileService(FileServiceServicer):
 		with total_free_blocks_lock:
 			if total_free_blocks - needed_blocks < 0:
 				return  UploadResponse(ack=UploadCodes._OUT_STORAGE.value, nodes=[])
-			total_free_blocks -= needed_blocks
 		
 		global tree_block
 		dist_nodes = existing_blocks.copy()
@@ -276,6 +268,7 @@ class StorageDaemon(Thread):
 		
 	def run(self):
 		global known_servs
+		global total_free_blocks
 		
 		while not self._stop_event.is_set():
 
@@ -283,11 +276,12 @@ class StorageDaemon(Thread):
 				KnownServicesRequest(get_first=False)
 			)
 
-			known_servs.update_servers(
-				resp.services,
-				resp.alive,
-				NotifyMainServStub
-			)
+			with total_free_blocks_lock:
+				total_free_blocks = known_servs.update_servers(
+					resp.services,
+					resp.alive,
+					NotifyMainServStub
+				)
 
 			# Obtener servidores activos.
 			active_services = {

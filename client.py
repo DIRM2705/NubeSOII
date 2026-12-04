@@ -297,7 +297,9 @@ def download(archivo : Path, target_dir : str = "."):
             with open(filename, 'wb') as f:
                 for block in blocks:
                     block.seek(0)
-                    f.write(block.getbuffer())       
+                    f.write(block.getbuffer())   
+                    
+            fs_stub.confirm_download(ConfirmRequest(status=True, filename=archivo.name, srv_addr=[]))    
         except grpc.RpcError as e:
             if e.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
                 print("Middleware no responde, solicitando nuevo host")
@@ -322,5 +324,5 @@ if __name__ == "__main__":
     archivo = Path("prueba6.txt")
     dest = "upload"
     upload(archivo, dest)
-    #download(Path("upload/prueba4.txt"), target_dir="./prueba")
-    #delete(Path("upload/prueba4.txt"))
+    download(Path("upload/prueba4.txt"), target_dir="./prueba")
+    delete(Path("upload/prueba6.txt"))

@@ -1,6 +1,7 @@
 from enum import Enum
 from threading import Lock
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from google.protobuf.empty_pb2 import Empty
 import grpc
 
 BLOCK_SIZE = 1024*1024
@@ -49,21 +50,25 @@ class GRPCChannelMannager:
             return self._channels.keys() 
     
     
-    def update_servers(self, servers : list, alive : list, stub_class):
+    def update_servers(self, servers : list, alive : list, stub_class) -> int:
         with self._known_servers_lock:
             keys = self._channels.keys()
+            free_blocks = 0
             for i in range(len(servers)):
                 server = servers[i]
-                if alive[i] and server not in keys: #El i-ésimo servidor vive? y no se ha registrado
-                    self._channels[server] = grpc.insecure_channel(server)
-                    self._stubs[server] = stub_class(self._channels[server])
-                    
+                if alive[i]:
+                    free_blocks += self.call_srv("heartbeat", Empty(), server)[1]
+                    if server not in keys: #El i-ésimo servidor vive? y no se ha registrado
+                        self._channels[server] = grpc.insecure_channel(server)
+                        self._stubs[server] = stub_class(self._channels[server])    
                 elif not alive[i] and server in keys:
                     self._channels[server].close()
                     del self._channels[server]
                     del self._stubs[server]
                     
                     print(f"Se eliminó {server} de los servidores activos: {self._stubs}")
+                    
+            return free_blocks
         
     def call_srv(self, method_name : str, request, srv_ip : str) -> any:
         with self._known_servers_lock:

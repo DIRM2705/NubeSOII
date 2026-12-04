@@ -50,26 +50,33 @@ class GRPCChannelMannager:
             return self._channels.keys() 
     
     
-    def update_servers(self, servers : list, alive : list, stub_class) -> int:
-        with self._known_servers_lock:
-            keys = self._channels.keys()
-            free_blocks = 0
-            for i in range(len(servers)):
-                server = servers[i]
-                if alive[i]:
-                    print(self.call_srv("heartbeat", Empty(), server))
-                    print(free_blocks)
-                    if server not in keys: #El i-ésimo servidor vive? y no se ha registrado
-                        self._channels[server] = grpc.insecure_channel(server)
-                        self._stubs[server] = stub_class(self._channels[server])    
-                elif not alive[i] and server in keys:
-                    self._channels[server].close()
-                    del self._channels[server]
-                    del self._stubs[server]
-                    
-                    print(f"Se eliminó {server} de los servidores activos: {self._stubs}")
-                    
-            return free_blocks
+    def update_servers(self, servers: list, alive: list, stub_class) -> int:
+        free_blocks = 0
+
+        for server, status in zip(servers, alive):
+
+            if status:
+                # Registrar el servidor si todavía no existe
+                with self._known_servers_lock:
+                    if server not in self._channels:
+                        channel = grpc.insecure_channel(server)
+                        self._channels[server] = channel
+                        self._stubs[server] = stub_class(channel)
+
+                # Hacer la llamada RPC fuera del bloqueo
+                result = self.call_srv("heartbeat", Empty(), server)
+                print(result)
+
+            else:
+                with self._known_servers_lock:
+                    if server in self._channels:
+                        self._channels[server].close()
+                        del self._channels[server]
+                        del self._stubs[server]
+
+                        print(f"Se eliminó {server}")
+
+        return free_blocks
         
     def call_srv(self, method_name : str, request, srv_ip : str) -> any:
         with self._known_servers_lock:

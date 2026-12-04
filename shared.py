@@ -87,3 +87,7 @@ class GRPCChannelMannager:
         resultados = [futuro.result() for futuro in as_completed(futuros)]
         
         return resultados
+    
+    def enabled(self, ip : str):
+        with self._known_servers_lock:
+            return ip in self._stubs.keys()

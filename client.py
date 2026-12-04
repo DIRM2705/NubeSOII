@@ -319,7 +319,7 @@ if __name__ == "__main__":
     update_host()
     authenticate()
     
-    archivo = Path("prueba.txt")
+    archivo = Path("prueba2.txt")
     dest = "upload"
     upload(archivo, dest)
     #download(Path("upload/prueba4.txt"), target_dir="./prueba")

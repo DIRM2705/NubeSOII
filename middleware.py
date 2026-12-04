@@ -191,7 +191,10 @@ class FileService(FileServiceServicer):
 		dist_nodes = existing_blocks.copy()
 		# Seleccion de nodos por Worst-Fit
 		while needed_blocks != 0:
+      
 			free_blocks, srv_addr = tree_block.get_max()
+			while not known_servs.enabled(srv_addr):
+				free_blocks, srv_addr = tree_block.get_max()
 
 			file_block_used = min(needed_blocks, free_blocks)
    
@@ -205,7 +208,6 @@ class FileService(FileServiceServicer):
    	
 			if free_blocks > file_block_used:
 				free_blocks -= file_block_used
-				# Hacer PING para actualizar bajo demanda
 				tree_block.insert(free_blocks, srv_addr)
 			else:
 				min_block = max_block

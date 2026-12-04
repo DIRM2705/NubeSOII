@@ -275,13 +275,14 @@ class StorageDaemon(Thread):
 				KnownServicesRequest(get_first=False)
 			)
 
-			total_free_blocks = known_servs.update_servers(
-					resp.services,
-					resp.alive,
-					NotifyMainServStub
-				)
+			with total_free_blocks_lock:
+				total_free_blocks = known_servs.update_servers(
+						resp.services,
+						resp.alive,
+						NotifyMainServStub
+					)
    
-			print(total_free_blocks)
+				print(total_free_blocks)
 
 			# Obtener servidores activos.
 			active_services = {

@@ -248,8 +248,7 @@ class FileService(FileServiceServicer):
 				tree_block.remove(ip)
 				tree_block.insert(node_data.remain_blocks, ip)
 
-			with file_table_lock, total_free_blocks_lock:
-				total_free_blocks += file_data[0]
+			with file_table_lock:
 				del file_data[request.nombre_archivo]
 		return Empty()
 
@@ -276,8 +275,7 @@ class StorageDaemon(Thread):
 				KnownServicesRequest(get_first=False)
 			)
 
-			with total_free_blocks_lock:
-				total_free_blocks = known_servs.update_servers(
+			total_free_blocks = known_servs.update_servers(
 					resp.services,
 					resp.alive,
 					NotifyMainServStub

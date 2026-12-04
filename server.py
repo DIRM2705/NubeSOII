@@ -242,7 +242,6 @@ class Notifier(NotifyMainServServicer):
         return InfoResponse(used_blocks = used_blocks, free_blocks = total_blocks - used_blocks)
     
     def heartbeat(self, request, context):
-        print("beat")
         return InfoResponse(used_blocks = used_blocks, free_blocks = total_blocks - used_blocks)
     
     def get_file_info(self, request, context):

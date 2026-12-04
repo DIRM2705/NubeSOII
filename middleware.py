@@ -304,7 +304,7 @@ class StorageDaemon(Thread):
 					# El servidor anterior será el sustituto.
 					replica_serv = node.prev.value
 
-					response = known_servs.call_srv(
+					_, response = known_servs.call_srv(
 						"revive",
 						Empty(),
 						replica_serv

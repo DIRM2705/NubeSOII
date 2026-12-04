@@ -280,6 +280,8 @@ class StorageDaemon(Thread):
 					resp.alive,
 					NotifyMainServStub
 				)
+   
+			print(total_free_blocks)
 
 			# Obtener servidores activos.
 			active_services = {

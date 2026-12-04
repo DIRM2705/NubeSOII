@@ -103,4 +103,5 @@ class GRPCChannelMannager:
     
     def enabled(self, ip : str):
         with self._known_servers_lock:
+            print(f"Verificando ip: {ip}, activas: {self._stubs.keys()}")
             return ip in self._stubs.keys()

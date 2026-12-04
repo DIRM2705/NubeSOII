@@ -231,8 +231,7 @@ def upload(archivo : Path, dest : str):
             )
             addresses.append(node.srv_addr)
             
-        done, not_done = wait(threads, return_when="FIRST_EXCEPTION")
-        
+        done, not_done = wait(threads, return_when="FIRST_EXCEPTION")   
         
         for task in not_done:
             print("Cancelando cargas")

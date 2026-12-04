@@ -1,6 +1,16 @@
-from protos.middleware.fileservice_pb2_grpc import FileServiceServicer, add_FileServiceServicer_to_server
-from protos.middleware.fileservice_pb2 import UploadResponse, DownloadResponse, NodeData
-from protos.middleware.authservice_pb2_grpc import AuthenticationServiceServicer, add_AuthenticationServiceServicer_to_server 
+from protos.middleware.fileservice_pb2_grpc import (
+    FileServiceServicer,
+    add_FileServiceServicer_to_server,
+)
+from protos.middleware.fileservice_pb2 import (
+    UploadResponse,
+    DownloadResponse,
+    NodeData,
+)
+from protos.middleware.authservice_pb2_grpc import (
+    AuthenticationServiceServicer,
+    add_AuthenticationServiceServicer_to_server,
+)
 from protos.middleware.authservice_pb2 import AuthenticationResponse
 from protos.dns.dns_pb2 import ServerRequest, KnownServicesRequest
 from protos.dns.dns_pb2_grpc import DomainNameServiceStub
@@ -13,406 +23,709 @@ import time
 import os
 from threading import Thread, Lock, Event
 from dotenv import load_dotenv
-from sortedcontainers import SortedDict, SortedList
-from shared import BLOCK_SIZE, UploadCodes, DownloadCodes, GRPCChannelMannager
+from sortedcontainers import SortedDict
+from shared import (
+    BLOCK_SIZE,
+    UploadCodes,
+    DownloadCodes,
+    GRPCChannelMannager,
+)
 import socket
 import configparser
 from google.protobuf.empty_pb2 import Empty
 from circular_list import CircularList
 
-def DIRTY_FILE(ctrl_bit : int) -> bool:
-    return ctrl_bit & 0x1 == 1
 
-def DOWNLOADING(ctrl_bit : int) -> bool:
-	return ctrl_bit & 0x2 == 2
+def DIRTY_FILE(ctrl_bit: int) -> bool:
+    return (ctrl_bit & 0x1) == 1
 
-def SET_DIRTY(ctrl_bit : int) -> int:
-	return ctrl_bit | 0x1
 
-def SET_CLEAN(ctrl_bit : int) -> int:
-    return ctrl_bit & (~ 0x1)
+def DOWNLOADING(ctrl_bit: int) -> bool:
+    return (ctrl_bit & 0x2) == 2
 
-def SET_DOWNLOAD(ctrl_bit : int) -> int:
+
+def SET_DIRTY(ctrl_bit: int) -> int:
+    return ctrl_bit | 0x1
+
+
+def SET_CLEAN(ctrl_bit: int) -> int:
+    return ctrl_bit & (~0x1)
+
+
+def SET_DOWNLOAD(ctrl_bit: int) -> int:
     return ctrl_bit | 0x2
 
-def CLEAR_DOWNLOAD(ctrl_bit : int) -> int:
+
+def CLEAR_DOWNLOAD(ctrl_bit: int) -> int:
     return ctrl_bit & (~0x2)
 
 
-File_table = {} # {filename: [total_blocks_file, ctrl_bit, download_counter, set(ip_srvs)]} -> Debe ser persistida en memoria
+# {filename: [total_blocks_file, ctrl_bit, download_counter, set(server_addresses)]}
+File_table = {}
 file_table_lock = Lock()
+
 known_servs = None
 replica_cl = CircularList()
 
-total_free_blocks = 0 # No olvidar decrementar
+total_free_blocks = 0
 total_free_blocks_lock = Lock()
 
-class TreeBlock():
-	def __init__(self):
-		self._tree_block = SortedDict() # {bloques_libres: "ip:puerto"}
-		self._tree_lock = Lock()
-	
-	def insert(self, key: int, value: str):
-		with self._tree_lock:
-			if not key in self._tree_block:
-				self._tree_block[key] = set()
-    
-			self._tree_block[key].add(value)
-			print(self._tree_block)
-	
-	def remove(self, value: str):
-		with self._tree_lock:
-			for key, value_set in self._tree_block.items():
-				if value in value_set:
-					self._tree_block[key].remove(value)
-					if not self._tree_block[key]:
-						del self._tree_block[key]
-					print(self._tree_block)
-					return
-			
-		raise ValueError("value inválido")
-	
-	def get_max(self) -> tuple | None:
-		with self._tree_lock:
-			if not self._tree_block:
-				return None
+# Serializa las asignaciones para que dos subidas no reserven simultáneamente
+# la misma capacidad del árbol.
+allocation_lock = Lock()
 
-			max_key = self._tree_block.keys()[-1]
-			max_ = self._tree_block[max_key].pop()
 
-			if not self._tree_block[max_key]:
-				del self._tree_block[max_key]
+class TreeBlock:
+    """Árbol ordenado por bloques libres, con una entrada por servidor."""
 
-			return max_key, max_
+    def __init__(self):
+        self._tree_block = SortedDict()
+        self._tree_lock = Lock()
+
+    def insert(self, key: int, value: str):
+        """
+        Inserta o actualiza un servidor.
+
+        Si el servidor ya estaba en el árbol, primero elimina su capacidad
+        anterior para evitar entradas duplicadas.
+        """
+        with self._tree_lock:
+            for old_key in list(self._tree_block.keys()):
+                if value in self._tree_block[old_key]:
+                    self._tree_block[old_key].remove(value)
+                    if not self._tree_block[old_key]:
+                        del self._tree_block[old_key]
+                    break
+
+            if key is None or key <= 0:
+                return
+
+            self._tree_block.setdefault(key, set()).add(value)
+            print("tree_block:", self._tree_block)
+
+    def remove(self, value: str):
+        with self._tree_lock:
+            for key in list(self._tree_block.keys()):
+                if value in self._tree_block[key]:
+                    self._tree_block[key].remove(value)
+
+                    if not self._tree_block[key]:
+                        del self._tree_block[key]
+
+                    print("tree_block:", self._tree_block)
+                    return
+
+        raise ValueError(f"Servidor {value} no encontrado en tree_block")
+
+    def get_max(self):
+        """Extrae y devuelve (bloques_libres, dirección), o None."""
+        with self._tree_lock:
+            if not self._tree_block:
+                return None
+
+            max_key = self._tree_block.keys()[-1]
+            server = self._tree_block[max_key].pop()
+
+            if not self._tree_block[max_key]:
+                del self._tree_block[max_key]
+
+            return max_key, server
+
+    def get_total_free_blocks(self) -> int:
+        with self._tree_lock:
+            return sum(
+                blocks * len(servers)
+                for blocks, servers in self._tree_block.items()
+            )
+
 
 tree_block = TreeBlock()
 
 config = configparser.ConfigParser()
 config.read("middleware.config")
 
+
 class FileService(FileServiceServicer):
-	
-	def subir_archivo(self, request, context):
-		filename = request.nombre_archivo.rsplit('.', 1)[0]
-		file_size = request.tam_archivo
-	
-		needed_blocks = ceil(file_size / BLOCK_SIZE)
-	
-		with file_table_lock:
-			file_status = File_table.get(request.nombre_archivo, [0,0,0,set()]) # TODO
-			if DIRTY_FILE(file_status[1]) or DOWNLOADING(file_status[1]):
-				return UploadResponse(ack=UploadCodes._IN_USE.value, nodes=[])
 
-			file_status[1] = SET_DIRTY(file_status[1])
-			File_table[request.nombre_archivo] = file_status
-		
-		if file_status[0] != 0: #El archivo existe porque tiene bloques
-			existing_blocks, remain_blocks = self.get_file_chunks(file_status[-1], filename)
-			if needed_blocks < file_status[0]:
-				for node_data in existing_blocks:
-					print(node_data)
-					if node_data.min >= needed_blocks:
-						existing_blocks.remove(node_data)
-						remain_blocks[node_data.srv_addr] += node_data.max - node_data.min + 1
-					elif node_data.max > needed_blocks:
-						remain_blocks[node_data.srv_addr] += node_data.max - needed_blocks
-				
-				for ip, free_blocks in remain_blocks.items():
-					try:
-						tree_block.remove(ip)
-					finally:
-						tree_block.insert(free_blocks, ip)
-			else:
-				# Falta condicion para cuando se expanda el archivo existente
-				needed_blocks -= file_status[0]	
-				return self.distribute(needed_blocks, existing_blocks=existing_blocks, min_block=file_status[0])		
-		#El archivo no existía, verificar tamaño del archivo
-		return self.distribute(needed_blocks)
-		
-	def confirm_upload(self, request, context):
-		global File_table
-		with file_table_lock:
-			if request.filename not in File_table.keys():
-				return Empty()
+    def subir_archivo(self, request, context):
+        filename = request.nombre_archivo.rsplit(".", 1)[0]
+        file_size = request.tam_archivo
+        needed_blocks = ceil(file_size / BLOCK_SIZE)
 
-			addresses = request.srv_addr
-			root_filename = request.filename.rsplit('.', 1)[0]
-			if request.status: #Se subieron todos los bloques
-				resp = known_servs.multicast(addresses, "commit_file", FileRequest(filename = root_filename))
-				file_blocks = 0
-				for srv_addr, node_data in resp:
-					File_table[request.filename][-1].add(srv_addr)
-					file_blocks += node_data.written_blocks
-				File_table[request.filename][0] = file_blocks
-			else: #Algún bloque no se subió
-				resp = known_servs.multicast(addresses, "rollback_file", FileRequest(filename = root_filename))
-				deleted_blocks = 0
-				for srv_addr, node_data in resp:
-					# Written blocks dice cuantos archivos temporales se borraron
-					# Sí no borró ninguno, el archivo es consistente en ese servidor, si borró -1 el archivo no existía en el servidor 
-					tree_block.remove(srv_addr)
-					tree_block.insert(node_data.real_free_blocks, srv_addr)
-					deleted_blocks += node_data.written_blocks
-			print("Carga confirmada:", File_table[request.filename])
-			if File_table[request.filename][0] == 0:
-				del File_table[request.filename]
-			else:
-				File_table[request.filename][1] = SET_CLEAN(File_table[request.filename][1])
+        with file_table_lock:
+            file_status = File_table.get(
+                request.nombre_archivo,
+                [0, 0, 0, set()],
+            )
 
-		
-		return Empty()
+            if DIRTY_FILE(file_status[1]) or DOWNLOADING(file_status[1]):
+                return UploadResponse(
+                    ack=UploadCodes._IN_USE.value,
+                    nodes=[],
+                )
 
-	def confirm_download(self, request, context):
-		with file_table_lock:
-			if request.filename not in File_table.keys():
-				return Empty()
+            # Bloquea el archivo hasta que llegue confirm_upload.
+            file_status[1] = SET_DIRTY(file_status[1])
+            File_table[request.nombre_archivo] = file_status
 
-			File_table[request.filename][2] -= 1
-			if File_table[request.filename][2] == 0:
-				File_table[request.filename][1] = CLEAR_DOWNLOAD(File_table[request.filename][1])
-    
-		return Empty()
-				
-			
-	def distribute(self, needed_blocks : int, existing_blocks : list = [], min_block = 0):
-		global total_free_blocks
-		with total_free_blocks_lock:
-			if total_free_blocks - needed_blocks < 0:
-				return  UploadResponse(ack=UploadCodes._OUT_STORAGE.value, nodes=[])
-		
-		global tree_block
-		dist_nodes = existing_blocks.copy()
-		# Seleccion de nodos por Worst-Fit
-		while needed_blocks > 0:
-      
-			free_blocks, srv_addr = tree_block.get_max()
-			while not known_servs.enabled(srv_addr):
-				free_blocks, srv_addr = tree_block.get_max()
-    
-			result = tree_block.get_max()
+        if file_status[0] != 0:
+            existing_blocks, remain_blocks = self.get_file_chunks(
+                file_status[-1],
+                filename,
+            )
 
-			if result is None:
-				return UploadResponse(
-					ack=UploadCodes._OUT_STORAGE.value,
-					nodes=[]
-				)
+            if needed_blocks < file_status[0]:
+                # Recorta los rangos existentes y devuelve al árbol los
+                # bloques que quedan fuera del nuevo tamaño.
+                kept_blocks = []
 
-			free_blocks, srv_addr = result
+                for node_data in existing_blocks:
+                    if node_data.min >= needed_blocks:
+                        remain_blocks[node_data.srv_addr] += (
+                            node_data.max - node_data.min + 1
+                        )
+                    elif node_data.max >= needed_blocks:
+                        remain_blocks[node_data.srv_addr] += (
+                            node_data.max - needed_blocks + 1
+                        )
+                        kept_blocks.append(
+                            NodeData(
+                                srv_addr=node_data.srv_addr,
+                                min=node_data.min,
+                                max=needed_blocks - 1,
+                            )
+                        )
+                    else:
+                        kept_blocks.append(node_data)
 
-			while not known_servs.enabled(srv_addr):
-				result = tree_block.get_max()
+                for srv_addr, free_blocks in remain_blocks.items():
+                    try:
+                        tree_block.remove(srv_addr)
+                    except ValueError:
+                        pass
+                    tree_block.insert(free_blocks, srv_addr)
 
-				if result is None:
-					return UploadResponse(
-						ack=UploadCodes._OUT_STORAGE.value,
-						nodes=[]
-					)
+                # El archivo se reduce sin necesitar reservar capacidad nueva.
+                return UploadResponse(
+                    ack=UploadCodes._PRESENT_FILE.value,
+                    nodes=kept_blocks,
+                )
 
-			file_block_used = min(needed_blocks, free_blocks)
-   
-			max_block = min_block + file_block_used - 1
-				
-			dist_nodes.append(NodeData(srv_addr=srv_addr, min=min_block, max=max_block))
-   
-			print(f"Asignados {file_block_used} al chunk [{min_block}, {max_block}] en el servidor {srv_addr}")
-			
-			needed_blocks -= file_block_used
-   	
-			if free_blocks > file_block_used:
-				free_blocks -= file_block_used
-				tree_block.insert(free_blocks, srv_addr)
-			else:
-				min_block = max_block
+            # Expansión: solo se distribuyen los bloques adicionales.
+            additional_blocks = needed_blocks - file_status[0]
+            response = self.distribute(
+                additional_blocks,
+                existing_blocks=existing_blocks,
+                min_block=file_status[0],
+            )
 
-    
-		exist = UploadCodes._PRESENT_FILE if (len(existing_blocks) > 0) else UploadCodes._ABSENT_FILE	
-		return UploadResponse(ack=exist.value, nodes=dist_nodes)
+            if response.ack == UploadCodes._OUT_STORAGE.value:
+                self._cancel_upload_lock(request.nombre_archivo)
 
-	def descargar_archivo(self, request, context):
-		with file_table_lock:
-			if request.nombre_archivo not in File_table:
-				return DownloadResponse(ack = DownloadCodes._ABSENT_FILE.value, chunks=[])
-			file_status = File_table[request.nombre_archivo]
-		
-			if DIRTY_FILE(file_status[1]):
-				return DownloadResponse(ack = DownloadCodes._IN_USE, chunks = [])
+            return response
 
-			File_table[request.nombre_archivo][1] = SET_DOWNLOAD(file_status[1])
-			File_table[request.nombre_archivo][2] += 1
+        # Archivo nuevo.
+        response = self.distribute(needed_blocks)
 
-		chunks, _ = self.get_file_chunks(file_status[-1], request.nombre_archivo.rsplit('.', 1)[0])
-		return DownloadResponse(ack = DownloadCodes._READY_TO_DOWNLOAD.value, chunks = chunks)
+        if response.ack == UploadCodes._OUT_STORAGE.value:
+            self._cancel_upload_lock(request.nombre_archivo)
 
-	def get_file_chunks(self, addr : list, filename : str) -> tuple[list[NodeData], dict[str, int]]:
-		print("Obteniendo chunks del archivo:", filename)
-		resp = known_servs.multicast(addr, "get_file_info", FileRequest(filename = filename))
-		chunk_list = []
-		remain_blocks = {}
-		
-		for srv_addr, node in resp:
-			remain_blocks[srv_addr] = node.remain_blocks
-			chunk_list.extend([NodeData(srv_addr = srv_addr, min = chunk.min_block, max = chunk.max_block) for chunk in node.chunk_list])
-   
-		return chunk_list, remain_blocks
+        return response
 
-	def eliminar_archivo(self, request, context):
-		with file_table_lock:
-			file_data = File_table.get(request.nombre_archivo, None)
-			if file_data is None:
-				return Empty()
+    def _cancel_upload_lock(self, filename: str):
+        """Libera el estado DIRTY si la asignación inicial no pudo hacerse."""
+        with file_table_lock:
+            file_status = File_table.get(filename)
 
-			srv_addrs = file_data[-1]
-			resp = known_servs.multicast(srv_addrs, "delete_file", FileRequest(filename = request.nombre_archivo))
+            if file_status is None:
+                return
 
-			for ip, node_data in resp:
-				tree_block.remove(ip)
-				tree_block.insert(node_data.remain_blocks, ip)
+            file_status[1] = SET_CLEAN(file_status[1])
 
-			with file_table_lock:
-				del file_data[request.nombre_archivo]
-		return Empty()
+            if file_status[0] == 0 and not file_status[-1]:
+                del File_table[filename]
+
+    def confirm_upload(self, request, context):
+        with file_table_lock:
+            if request.filename not in File_table:
+                return Empty()
+
+            addresses = request.srv_addr
+            root_filename = request.filename.rsplit(".", 1)[0]
+
+            if request.status:
+                # La carga terminó correctamente: los bloques ya reservados
+                # permanecen fuera del espacio libre.
+                responses = known_servs.multicast(
+                    addresses,
+                    "commit_file",
+                    FileRequest(filename=root_filename),
+                )
+
+                file_blocks = 0
+                committed_servers = set()
+
+                for srv_addr, node_data in responses:
+                    committed_servers.add(srv_addr)
+                    file_blocks += node_data.written_blocks
+
+                File_table[request.filename][-1] = committed_servers
+                File_table[request.filename][0] = file_blocks
+
+            else:
+                # La carga falló: se revierten los temporales y se recupera
+                # la capacidad real reportada por cada servidor.
+                responses = known_servs.multicast(
+                    addresses,
+                    "rollback_file",
+                    FileRequest(filename=root_filename),
+                )
+
+                for srv_addr, node_data in responses:
+                    try:
+                        tree_block.remove(srv_addr)
+                    except ValueError:
+                        pass
+
+                    tree_block.insert(
+                        node_data.real_free_blocks,
+                        srv_addr,
+                    )
+
+            print("Carga confirmada:", File_table[request.filename])
+
+            if File_table[request.filename][0] == 0:
+                del File_table[request.filename]
+            else:
+                File_table[request.filename][1] = SET_CLEAN(
+                    File_table[request.filename][1]
+                )
+
+        return Empty()
+
+    def confirm_download(self, request, context):
+        with file_table_lock:
+            if request.filename not in File_table:
+                return Empty()
+
+            File_table[request.filename][2] -= 1
+
+            if File_table[request.filename][2] <= 0:
+                File_table[request.filename][2] = 0
+                File_table[request.filename][1] = CLEAR_DOWNLOAD(
+                    File_table[request.filename][1]
+                )
+
+        return Empty()
+
+    def distribute(
+        self,
+        needed_blocks: int,
+        existing_blocks: list = None,
+        min_block: int = 0,
+    ):
+        """
+        Reserva espacio inmediatamente en tree_block.
+
+        Si no puede completar toda la asignación, restaura las capacidades
+        originales de los servidores seleccionados.
+        """
+        if existing_blocks is None:
+            existing_blocks = []
+
+        print(f"Distribuyendo {needed_blocks} bloques")
+
+        with allocation_lock:
+            if tree_block.get_total_free_blocks() < needed_blocks:
+                return UploadResponse(
+                    ack=UploadCodes._OUT_STORAGE.value,
+                    nodes=[],
+                )
+
+            dist_nodes = list(existing_blocks)
+            original_capacity = {}
+            temporarily_skipped = []
+
+            try:
+                while needed_blocks > 0:
+                    result = tree_block.get_max()
+
+                    if result is None:
+                        raise RuntimeError("No hay servidores disponibles")
+
+                    free_blocks, srv_addr = result
+
+                    # Un servidor deshabilitado no se asigna, pero se
+                    # conserva temporalmente fuera del árbol para poder
+                    # examinar los siguientes servidores.
+                    if not known_servs.enabled(srv_addr):
+                        temporarily_skipped.append((free_blocks, srv_addr))
+                        continue
+
+                    # Guarda la capacidad previa a la primera reserva de
+                    # este servidor. Se usa para deshacer toda la operación.
+                    original_capacity.setdefault(srv_addr, free_blocks)
+
+                    file_block_used = min(needed_blocks, free_blocks)
+                    max_block = min_block + file_block_used - 1
+
+                    dist_nodes.append(
+                        NodeData(
+                            srv_addr=srv_addr,
+                            min=min_block,
+                            max=max_block,
+                        )
+                    )
+
+                    print(
+                        f"Reservados {file_block_used} bloques "
+                        f"[{min_block}, {max_block}] en {srv_addr}"
+                    )
+
+                    needed_blocks -= file_block_used
+                    min_block = max_block + 1
+
+                    remaining_blocks = free_blocks - file_block_used
+
+                    if remaining_blocks > 0:
+                        tree_block.insert(remaining_blocks, srv_addr)
+
+                # La asignación terminó. Los servidores omitidos por estar
+                # deshabilitados vuelven al árbol con su capacidad intacta.
+                for free_blocks, srv_addr in temporarily_skipped:
+                    tree_block.insert(free_blocks, srv_addr)
+
+            except RuntimeError:
+                # Restaura el espacio de todos los servidores usados.
+                for srv_addr, original_blocks in original_capacity.items():
+                    try:
+                        tree_block.remove(srv_addr)
+                    except ValueError:
+                        pass
+                    tree_block.insert(original_blocks, srv_addr)
+
+                # Restaura los servidores que se habían omitido.
+                for free_blocks, srv_addr in temporarily_skipped:
+                    tree_block.insert(free_blocks, srv_addr)
+
+                return UploadResponse(
+                    ack=UploadCodes._OUT_STORAGE.value,
+                    nodes=[],
+                )
+
+            exist = (
+                UploadCodes._PRESENT_FILE
+                if existing_blocks
+                else UploadCodes._ABSENT_FILE
+            )
+
+            return UploadResponse(
+                ack=exist.value,
+                nodes=dist_nodes,
+            )
+
+    def descargar_archivo(self, request, context):
+        with file_table_lock:
+            if request.nombre_archivo not in File_table:
+                return DownloadResponse(
+                    ack=DownloadCodes._ABSENT_FILE.value,
+                    chunks=[],
+                )
+
+            file_status = File_table[request.nombre_archivo]
+
+            if DIRTY_FILE(file_status[1]):
+                return DownloadResponse(
+                    ack=DownloadCodes._IN_USE.value,
+                    chunks=[],
+                )
+
+            File_table[request.nombre_archivo][1] = SET_DOWNLOAD(
+                file_status[1]
+            )
+            File_table[request.nombre_archivo][2] += 1
+
+        chunks, _ = self.get_file_chunks(
+            file_status[-1],
+            request.nombre_archivo.rsplit(".", 1)[0],
+        )
+
+        return DownloadResponse(
+            ack=DownloadCodes._READY_TO_DOWNLOAD.value,
+            chunks=chunks,
+        )
+
+    def get_file_chunks(
+        self,
+        addr: list,
+        filename: str,
+    ) -> tuple:
+        print("Obteniendo chunks del archivo:", filename)
+
+        responses = known_servs.multicast(
+            addr,
+            "get_file_info",
+            FileRequest(filename=filename),
+        )
+
+        chunk_list = []
+        remain_blocks = {}
+
+        for srv_addr, node in responses:
+            remain_blocks[srv_addr] = node.remain_blocks
+
+            chunk_list.extend(
+                [
+                    NodeData(
+                        srv_addr=srv_addr,
+                        min=chunk.min_block,
+                        max=chunk.max_block,
+                    )
+                    for chunk in node.chunk_list
+                ]
+            )
+
+        return chunk_list, remain_blocks
+
+    def eliminar_archivo(self, request, context):
+        with file_table_lock:
+            file_data = File_table.get(request.nombre_archivo)
+
+            if file_data is None:
+                return Empty()
+
+            srv_addrs = file_data[-1]
+            responses = known_servs.multicast(
+                srv_addrs,
+                "delete_file",
+                FileRequest(filename=request.nombre_archivo),
+            )
+
+            for srv_addr, node_data in responses:
+                try:
+                    tree_block.remove(srv_addr)
+                except ValueError:
+                    pass
+
+                tree_block.insert(
+                    node_data.remain_blocks,
+                    srv_addr,
+                )
+
+            del File_table[request.nombre_archivo]
+
+        return Empty()
+
 
 class AuthService(AuthenticationServiceServicer):
+
     def auth(self, request, context):
         print(request.usr_name, request.pub_key)
-        return AuthenticationResponse(success = 1)
+        return AuthenticationResponse(success=1)
+
 
 class StorageDaemon(Thread):
-	
-	def __init__(self, channel, stub):
-		super().__init__(daemon=True)
-		self._channel = channel
-		self._stub = stub
-		self._stop_event =  Event()
-		
-	def run(self):
-		global known_servs
-		global total_free_blocks
-		
-		while not self._stop_event.is_set():
 
-			resp = self._stub.get_known_services(
-				KnownServicesRequest(get_first=False)
-			)
+    def __init__(self, channel, stub, local_ip):
+        super().__init__(daemon=True)
+        self._channel = channel
+        self._stub = stub
+        self._local_ip = local_ip
+        self._stop_event = Event()
 
-			with total_free_blocks_lock:
-				total_free_blocks = known_servs.update_servers(
-							resp.services,
-							resp.alive,
-							NotifyMainServStub
-						)
-    
-				print(total_free_blocks)
+    def run(self):
+        global known_servs
+        global total_free_blocks
 
-			# Obtener servidores activos.
-			active_services = {
-				serv
-				for serv, alive in zip(resp.services, resp.alive)
-				if alive
-			}
-   
-			
+        while not self._stop_event.is_set():
+            try:
+                resp = self._stub.get_known_services(
+                    KnownServicesRequest(get_first=False)
+                )
+            except grpc.RpcError as error:
+                print("Error consultando servidores conocidos:", error)
+                time.sleep(1)
+                continue
 
-			# 1. Eliminar servidores inactivos.
-			for serv in replica_cl.to_list():
+            with total_free_blocks_lock:
+                total_free_blocks = known_servs.update_servers(
+                    resp.services,
+                    resp.alive,
+                    NotifyMainServStub,
+                )
+                print("Bloques libres reportados por DNS:", total_free_blocks)
 
-				if serv not in active_services:
+            active_services = {
+                serv
+                for serv, alive in zip(resp.services, resp.alive)
+                if alive
+            }
 
-					node = replica_cl.find(serv)
+            # 1. Eliminar servidores inactivos de la lista de réplicas
+            # y del árbol de capacidad.
+            for serv in replica_cl.to_list():
+                if serv not in active_services:
+                    node = replica_cl.find(serv)
+                    replica_serv = node.prev.value
 
-					# El servidor anterior será el sustituto.
-					replica_serv = node.prev.value
+                    try:
+                        _, response = known_servs.call_srv(
+                            "revive",
+                            Empty(),
+                            replica_serv,
+                        )
+                    except grpc.RpcError as error:
+                        print(
+                            f"No se pudo recuperar la réplica de {serv}:",
+                            error,
+                        )
+                        response = None
 
-					_, response = known_servs.call_srv(
-						"revive",
-						Empty(),
-						replica_serv
-					)
-     
-					if response:
-						with file_table_lock:
-							for filename in response.files:
-								File_table[filename][-1] = [
-									replica_serv if x == serv else x
-									for x in File_table[filename][-1]
-								]
+                    if response:
+                        with file_table_lock:
+                            for filename in response.files:
+                                if filename in File_table:
+                                    File_table[filename][-1] = {
+                                        replica_serv if address == serv else address
+                                        for address in File_table[filename][-1]
+                                    }
 
-					replica_cl.remove(serv)
+                    replica_cl.remove(serv)
 
-			# 2. Insertar servidores nuevos.
-			current_services = set(replica_cl.to_list())
+                    try:
+                        tree_block.remove(serv)
+                    except ValueError:
+                        pass
 
-			for serv, alive in zip(resp.services, resp.alive):
+            # 2. Insertar servidores nuevos en replica_cl y tree_block.
+            current_services = set(replica_cl.to_list())
 
-				if alive and serv not in current_services:
+            for serv, alive in zip(resp.services, resp.alive):
+                if not alive or serv in current_services:
+                    continue
 
-					# Insertar al final y obtener su predecesor.
-					previous_serv = replica_cl.insert_at_end(serv)
+                previous_serv = replica_cl.insert_at_end(serv)
 
-					# Si existe un servidor anterior, actualizar réplica.
-					if previous_serv != "" and previous_serv != serv:
-						known_servs.call_srv(
-							"update_replica",
-							ReplicaRequest(replica_ip=previous_serv),
-							serv
-						)
+                # Consultar al servidor recién descubierto para conocer
+                # su capacidad libre inicial.
+                try:
+                    _, response = known_servs.call_srv(
+                        "notify",
+                        Notification(middle_ip=self._local_ip),
+                        serv,
+                    )
 
-					current_services.add(serv)
+                    if response is not None:
+                        tree_block.insert(response.free_blocks, serv)
+                        print(
+                            f"Servidor nuevo {serv}: "
+                            f"{response.free_blocks} bloques libres"
+                        )
 
-			# 3. Dejar el puntero al inicio.
-			replica_cl.move_to_head()
+                except grpc.RpcError as error:
+                    print(
+                        f"No se pudo consultar el espacio libre de {serv}:",
+                        error,
+                    )
 
-			time.sleep(1)
-		self._channel.close()
-				
-def notifyArrival(local_ip : str):
-	global total_free_blocks
-	message = Notification(middle_ip = local_ip)
-	responses = known_servs.broadcast("notify", message)
-	for server_addr, resp in responses:
-		tree_block.insert(resp.free_blocks,server_addr)
-		total_free_blocks += resp.free_blocks
-			
+                # Actualizar la réplica del servidor anterior.
+                if previous_serv and previous_serv != serv:
+                    try:
+                        known_servs.call_srv(
+                            "update_replica",
+                            ReplicaRequest(ip=previous_serv),
+                            serv,
+                        )
+                    except grpc.RpcError as error:
+                        print(
+                            f"No se pudo actualizar la réplica de {serv}:",
+                            error,
+                        )
+
+                current_services.add(serv)
+
+            replica_cl.move_to_head()
+            time.sleep(1)
+
+        self._channel.close()
+
+
+def notifyArrival(local_ip: str):
+    global total_free_blocks
+
+    message = Notification(middle_ip=local_ip)
+    responses = known_servs.broadcast("notify", message)
+
+    for server_addr, response in responses:
+        tree_block.insert(response.free_blocks, server_addr)
+
+        with total_free_blocks_lock:
+            total_free_blocks += response.free_blocks
+
+
 def serve():
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        s.connect(("8.8.8.8", 0))
-        ip_local, _ = s.getsockname()
-        
-    try: 
-        channel = grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.get("DNS_PORT")}")
-        stub = DomainNameServiceStub(channel)
-        resp = stub.register_main_srv(ServerRequest(srv_ip = ip_local), timeout=5)
-    except grpc.RpcError as e:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.connect(("8.8.8.8", 0))
+        ip_local, _ = sock.getsockname()
+
+    dns_name = os.environ.get("DNS_NAME")
+    dns_port = os.environ.get("DNS_PORT")
+
+    if not dns_name or not dns_port:
+        raise RuntimeError("Faltan DNS_NAME o DNS_PORT en el entorno")
+
+    channel = grpc.insecure_channel(f"{dns_name}:{dns_port}")
+    stub = DomainNameServiceStub(channel)
+
+    try:
+        response = stub.register_main_srv(
+            ServerRequest(srv_ip=ip_local),
+            timeout=5,
+        )
+    except grpc.RpcError as error:
         print("Error al registrar el middleware en el DNS")
-        print(e.code(), e.details())
+        print(error.code(), error.details())
+        channel.close()
         return
-    
+
     global known_servs
-    known_servs = GRPCChannelMannager(resp.services, resp.alive, NotifyMainServStub)
-    
-    daemon = StorageDaemon(channel, stub)
-    daemon.start() #Invoca al demonio 😈
-    
+    known_servs = GRPCChannelMannager(
+        response.services,
+        response.alive,
+        NotifyMainServStub,
+    )
+
+    daemon = StorageDaemon(channel, stub, ip_local)
+    daemon.start()
+
     notifyArrival(ip_local)
-    
-    fs_server = grpc.server(futures.ThreadPoolExecutor(max_workers=config['Connections'].getint('fs_workers')))
+
+    fs_server = grpc.server(
+        futures.ThreadPoolExecutor(
+            max_workers=config["Connections"].getint("fs_workers")
+        )
+    )
     fs_servicer = FileService()
     add_FileServiceServicer_to_server(fs_servicer, fs_server)
-    
-    auth_server = grpc.server(futures.ThreadPoolExecutor(max_workers=config['Connections'].getint('auth_workers')))
+
+    auth_server = grpc.server(
+        futures.ThreadPoolExecutor(
+            max_workers=config["Connections"].getint("auth_workers")
+        )
+    )
     auth_servicer = AuthService()
     add_AuthenticationServiceServicer_to_server(auth_servicer, auth_server)
 
-    fs_server.add_insecure_port(f"{ip_local}:{5050}")
+    fs_server.add_insecure_port(f"{ip_local}:5050")
     fs_server.start()
-    
-    auth_server.add_insecure_port(f"{ip_local}:{5051}")
+
+    auth_server.add_insecure_port(f"{ip_local}:5051")
     auth_server.start()
-    
-    print("-"*50)
-    print(f"Servicio de Middleware y Atutenticación escuchando en {ip_local}")
-    print("-"*50)
-    
+
+    print("-" * 50)
+    print(f"Servicio de Middleware y Autenticación escuchando en {ip_local}")
+    print("-" * 50)
+
     try:
         fs_server.wait_for_termination()
         auth_server.wait_for_termination()
@@ -424,6 +737,7 @@ def serve():
         daemon.join()
         print("Middleware detenido.")
 
+
 if __name__ == "__main__":
-	load_dotenv()
-	serve()
+    load_dotenv()
+    serve()

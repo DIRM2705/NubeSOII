@@ -163,7 +163,7 @@ class ConsistencyDaemon(Thread):
                             
                             
                             with replica_lock:
-                                local_path = str(file)
+                                local_path = "/upload/" + file.name
                                 remote_path = local_path + ".bak"
                                 print(local_path)
                                 print(remote_path)
@@ -183,7 +183,7 @@ class ConsistencyDaemon(Thread):
                                 del file_table[root_name]
                                 
                             with replica_lock:
-                                remote_path = config["Filesystem"]['blocks_path'] + str(file) + ".bak"
+                                remote_path = "/upload/" + file.name + ".bak"
                                 if replica_sftp:
                                     try:
                                         replica_sftp.remove(

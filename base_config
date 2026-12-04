@@ -1,0 +1,23 @@
+CREATE DATABASE IF NOT EXISTS destinos_turisticos
+  CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+CREATE USER IF NOT EXISTS 'practica_user'@'localhost'
+  IDENTIFIED BY 'Practica123!';
+GRANT ALL PRIVILEGES ON destinos_turisticos.* TO 'practica_user'@'localhost';
+FLUSH PRIVILEGES;
+
+USE destinos_turisticos;
+
+CREATE TABLE IF NOT EXISTS tarjetas (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  nombre VARCHAR(150) NOT NULL,
+  descripcion TEXT NOT NULL,
+  imagen VARCHAR(500) NOT NULL
+);
+
+INSERT INTO tarjetas (nombre, descripcion, imagen) VALUES
+('Machu Picchu','Ciudadela inca en los Andes peruanos.','https://images.unsplash.com/photo-1526392060635-9d6019884377?w=600'),
+('Torre Eiffel','Icónico monumento de hierro en París.','https://images.unsplash.com/photo-1511739001486-6bfe10ce785f?w=600'),
+('Gran Muralla China','Fortificación histórica que recorre China.','https://images.unsplash.com/photo-1508804185872-d7badad00f7d?w=600'),
+('Chichén Itzá','Antigua ciudad maya en Yucatán, México.','https://images.unsplash.com/photo-1518638150340-f706e86654de?w=600'),
+('Coliseo Romano','Anfiteatro histórico en Roma, Italia.','https://images.unsplash.com/photo-1552832230-c0197dd311b5?w=600');

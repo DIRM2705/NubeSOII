@@ -43,7 +43,21 @@ message BlocksDeletionResponse
 
 message ReplicaRequest
 {
-    string replica_ip = 1;
+    string ip = 1;
+}
+
+message ReplicationRequest
+{
+    string operation = 1;
+    string filename = 2;
+    int32 block_number = 3;
+    bytes data = 4;
+}
+
+message ReplicationResponse
+{
+    bool success = 1;
+    string message = 2;
 }
 
 message ReviveFilesResponse
@@ -61,4 +75,5 @@ service NotifyMainServ
     rpc update_replica(ReplicaRequest) returns (google.protobuf.Empty);
     rpc revive(google.protobuf.Empty) returns (ReviveFilesResponse);
     rpc heartbeat(google.protobuf.Empty) returns (InfoResponse);
+    rpc replicate(stream ReplicationRequest) returns (ReplicationResponse);
 }

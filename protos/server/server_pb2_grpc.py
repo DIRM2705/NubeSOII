@@ -75,6 +75,11 @@ class NotifyMainServStub:
                 request_serializer=google_dot_protobuf_dot_empty__pb2.Empty.SerializeToString,
                 response_deserializer=server_pb2.InfoResponse.FromString,
                 _registered_method=True)
+        self.replicate = channel.stream_unary(
+                '/NotifyMainServ/replicate',
+                request_serializer=server_pb2.ReplicationRequest.SerializeToString,
+                response_deserializer=server_pb2.ReplicationResponse.FromString,
+                _registered_method=True)
 
 
 class NotifyMainServServicer:
@@ -128,6 +133,12 @@ class NotifyMainServServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def replicate(self, request_iterator, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_NotifyMainServServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -170,6 +181,11 @@ def add_NotifyMainServServicer_to_server(servicer, server):
                     servicer.heartbeat,
                     request_deserializer=google_dot_protobuf_dot_empty__pb2.Empty.FromString,
                     response_serializer=server_pb2.InfoResponse.SerializeToString,
+            ),
+            'replicate': grpc.stream_unary_rpc_method_handler(
+                    servicer.replicate,
+                    request_deserializer=server_pb2.ReplicationRequest.FromString,
+                    response_serializer=server_pb2.ReplicationResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -388,6 +404,33 @@ class NotifyMainServ:
             '/NotifyMainServ/heartbeat',
             google_dot_protobuf_dot_empty__pb2.Empty.SerializeToString,
             server_pb2.InfoResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def replicate(request_iterator,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.stream_unary(
+            request_iterator,
+            target,
+            '/NotifyMainServ/replicate',
+            server_pb2.ReplicationRequest.SerializeToString,
+            server_pb2.ReplicationResponse.FromString,
             options,
             channel_credentials,
             insecure,

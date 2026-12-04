@@ -167,7 +167,7 @@ class ConsistencyDaemon(Thread):
                                     remote_path = f.name + ".bak"
                                     if replica_sftp:
                                         try:
-                                            replica_sftp.put(
+                                            replica_sftp.putfo(
                                             f,
                                             remote_path
                                         )

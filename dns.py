@@ -41,7 +41,8 @@ class DNS(DomainNameServiceServicer):
     def delete_srv(self, request, context):
         with self._srvs_lock:
             srv = f"{request.srv_ip}:{request.srv_port}"
-            self._srvs[srv][0] = ServerStatusCodes._DEAD
+            self._srvs[srv] = ServerStatusCodes._DEAD
+        print(f"Eliminado servidor {request.srv_ip}_:{request.srv_port}")
         return AckResponse(ack = 1)
     
     def get_known_services(self, request, context):

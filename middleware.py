@@ -243,12 +243,12 @@ class FileService(FileServiceServicer):
 
 	def eliminar_archivo(self, request, context):
 		with file_table_lock:
-			file_data = File_table.get(request.filename, None)
+			file_data = File_table.get(request.nombre_archivo, None)
 			if file_data is None:
 				return Empty()
 
 			srv_addrs = file_data[-1]
-			resp = known_servs.multicast(srv_addrs, "delete_file", FileRequest(filename = request.filename))
+			resp = known_servs.multicast(srv_addrs, "delete_file", FileRequest(filename = request.nombre_archivo))
 
 			for ip, node_data in resp:
 				tree_block.remove(ip)
@@ -256,7 +256,7 @@ class FileService(FileServiceServicer):
 
 			with file_table_lock, total_free_blocks_lock:
 				total_free_blocks += file_data[0]
-				del file_data[request.filename]
+				del file_data[request.nombre_archivo]
 		return Empty()
 
 class AuthService(AuthenticationServiceServicer):

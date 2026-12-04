@@ -163,15 +163,18 @@ class ConsistencyDaemon(Thread):
                             
                             
                             with replica_lock:
+                                local_path = str(file)
+                                remote_path = local_path + ".bak"
+                                print(local_path)
+                                print(remote_path)
                                 if replica_sftp:
                                     try:
                                         replica_sftp.put(
-                                            file,
-                                            file.with_suffix(".bak")
+                                            local_path,
+                                            remote_path
                                         )
-                                    except:
-                                        print("Error al replicar")
-   
+                                    except Exception as e:
+                                        print(f"Error al replicar: {e}")
                         case "DELETE":
                             delete_from(num_block, file_table[root_name])
                             
@@ -180,10 +183,11 @@ class ConsistencyDaemon(Thread):
                                 del file_table[root_name]
                                 
                             with replica_lock:
+                                remote_path = config["Filesystem"]['blocks_path'] + str(file) + ".bak"
                                 if replica_sftp:
                                     try:
                                         replica_sftp.remove(
-                                            file.with_suffix(".bak")
+                                            remote_path
                                         )
                                     except:
                                         print("Error al replicar")
@@ -311,7 +315,6 @@ class Notifier(NotifyMainServServicer):
     
     def update_replica(self, request, context):
         USR = "usr1"
-        PASS = "hardpassword1234*"
         
         replica_ip = request.replica_ip.split(":")[0]
     
@@ -342,7 +345,7 @@ class Notifier(NotifyMainServServicer):
         return Empty()
     
     def revive(self, request, context):
-        bak_files = list([f for f in Path("/path/to/directory").iterdir() if f.is_file() and f.name.endswith(".bak")])
+        bak_files = list([f for f in Path(config["Filesystem"]['blocks_path']).iterdir() if f.is_file() and f.name.endswith(".bak")])
         files = set()
         for file in bak_files:
             file.rename(file.with_suffix(""))
@@ -365,12 +368,13 @@ def startup():
 	daemon = ConsistencyDaemon(config['Filesystem']['blocks_path'])
 	daemon.build_file_table
 	daemon.start()
+	with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+		s.connect(("8.8.8.8", 0)) # Asignar un puerto libre automaticamente
+		ip_local, puerto_local = s.getsockname()
+  
 	with grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.get("DNS_PORT")}") as channel:
 		stub = DomainNameServiceStub(channel)
-		with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-			s.connect(("8.8.8.8", 0)) # Asignar un puerto libre automaticamente
-			ip_local, puerto_local = s.getsockname()
-		
+			
 		resp = stub.register(ServerRequest(srv_ip = str(ip_local), srv_port = str(puerto_local)))
 		
 		if resp.ack != 1:
@@ -387,6 +391,10 @@ def startup():
 		try:
 			srv_notifier.wait_for_termination()
 		except KeyboardInterrupt:
+			with grpc.insecure_channel(f"{os.environ.get("DNS_NAME")}:{os.environ.get("DNS_PORT")}") as channel:
+				stub = DomainNameServiceStub(channel)
+				stub.delete_srv(ServerRequest(srv_ip=str(ip_local), srv_port=str(puerto_local)))
+            
 			print("\nInterrupción desde teclado. Iniciando graceful shutdown...")
 			srv_notifier.stop(5)
 			print("Servidor detenido.")

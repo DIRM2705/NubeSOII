@@ -307,12 +307,13 @@ def download(archivo : Path, target_dir : str = "."):
                 return
 def delete(archivo : Path):
     try:
-        fs_stub.eliminar_archivo(FilenameRequest(nombre_archivo = archivo.name), timeout = TIMEOUT)
+        fs_stub.eliminar_archivo(FilenameRequest(nombre_archivo = archivo.with_suffix("").name), timeout = TIMEOUT)
     except grpc.RpcError as e:
         if e.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
             print("Middleware no responde, solicitando nuevo host")
             update_host()
-            return
+        else:
+            print(f"Error grpc: {e}")
             
 if __name__ == "__main__":
     update_host()
@@ -320,5 +321,6 @@ if __name__ == "__main__":
     
     archivo = Path("prueba4.txt")
     dest = "upload"
-    #upload(archivo, dest)
+    upload(archivo, dest)
     download(Path("upload/prueba4.txt"), target_dir="./prueba")
+    delete(Path("upload/prueba4.txt"))

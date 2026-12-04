@@ -316,7 +316,7 @@ class Notifier(NotifyMainServServicer):
         global replica_channel
         global replica_stub
  
-        target = request.replica_ip
+        target = request.ip
  
         new_channel = grpc.insecure_channel(target)
         new_stub = NotifyMainServStub(new_channel)

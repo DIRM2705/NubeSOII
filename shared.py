@@ -57,7 +57,8 @@ class GRPCChannelMannager:
             for i in range(len(servers)):
                 server = servers[i]
                 if alive[i]:
-                    free_blocks += self.call_srv("heartbeat", Empty(), server)[1]
+                    print(self.call_srv("heartbeat", Empty(), server))
+                    print(free_blocks)
                     if server not in keys: #El i-ésimo servidor vive? y no se ha registrado
                         self._channels[server] = grpc.insecure_channel(server)
                         self._stubs[server] = stub_class(self._channels[server])    

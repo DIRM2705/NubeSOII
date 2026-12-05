@@ -23,7 +23,7 @@ h2{font-size:15px;margin:0 0 18px;color:var(--mu);text-transform:uppercase;lette
 @keyframes m{0%{margin-left:-35%}100%{margin-left:100%}}
 .row{display:flex;align-items:center;gap:14px;padding:14px 12px;border-radius:14px;cursor:pointer;border:2px solid transparent}.row:hover{background:var(--sl)}.row.sel{border-color:var(--ac);background:var(--sl)}
 .ico{width:46px;height:46px;border-radius:13px;display:grid;place-items:center;color:#fff;font-size:12px;font-weight:800;text-transform:uppercase}
-.nm{flex:1;min-width:0}.nm b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nm span{color:var(--mu);font-size:14px}
+.nm{flex:1;min-width:0}.nm b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nm span{color:var(--mu);font-size:14px}.nm em{font-style:normal;color:var(--er);font-weight:700}
 .empty{color:var(--mu);text-align:center;padding:26px 0}.note{color:var(--mu);font-size:14px;margin:12px 0 0}
 .srv{border:1px solid var(--bd);border-radius:16px;padding:16px 18px;margin-bottom:14px}.srv .hd{display:flex;justify-content:space-between;gap:10px;margin-bottom:10px;font-weight:700}.srv .hd span{color:var(--mu);font-weight:500;font-size:14px}
 .sq{display:grid;grid-template-columns:repeat(auto-fill,minmax(34px,1fr));gap:6px}.sq i{height:34px;border-radius:8px;background:var(--sl);transition:.2s}.sq i.dim{opacity:.18}
@@ -35,38 +35,40 @@ h2{font-size:15px;margin:0 0 18px;color:var(--mu);text-transform:uppercase;lette
 <div class="in"><div class="stats"><div class="st"><b id="s1">0</b><span>Archivos</span></div><div class="st"><b id="s2">0</b><span>Bloques</span></div><div class="st"><b id="s3">0</b><span>Servidores</span></div><div class="st"><b id="s4">0 MB</b><span>Espacio usado</span></div></div>
 <div class="grid"><div>
 <div class="card"><h2>Subir archivo</h2><div id="drop"><svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#5b5bf0" stroke-width="2" stroke-linecap="round"><path d="M12 16V4m0 0L7 9m5-5l5 5M4 20h16"/></svg><b>Arrastra un archivo aquí</b><span id="lim">o haz clic para elegirlo</span></div><input id="file" type="file" hidden><div id="bar" hidden><i></i></div></div>
-<div class="card"><h2>Mis archivos</h2><div id="files"></div><div style="display:flex;gap:10px;margin-top:16px"><input id="nm" placeholder="Nombre en la nube, ej. prueba4.txt" style="flex:1;font:inherit;padding:10px 14px;border-radius:12px;border:1px solid var(--bd);background:var(--card);color:var(--tx)"><button id="by">Descargar por nombre</button></div><p class="note">Haz clic en un archivo para ver dónde están sus bloques. La lista se guarda en este equipo.</p></div></div>
+<div class="card"><h2>Mis archivos</h2><div id="files"></div><div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap"><input id="nm" placeholder="Nombre en la nube, ej. prueba4.txt" style="flex:1;min-width:200px;font:inherit;padding:10px 14px;border-radius:12px;border:1px solid var(--bd);background:var(--card);color:var(--tx)"><button id="by">Descargar por nombre</button><button id="rf">Actualizar</button></div><p class="note">La lista se lee del middleware. Haz clic en un archivo para ver dónde están sus bloques; el reparto se conoce al subirlo o descargarlo (≈ = tamaño aproximado).</p></div></div>
 <div><div class="card"><h2>Mapa de la nube</h2><div id="map"></div><p class="note">Cada cuadro es un bloque de 1 MB; su color indica a qué archivo pertenece.</p></div>
 <div class="card"><h2>Actividad</h2><div id="log"></div></div></div></div></div>
 <script>
-const $=s=>document.querySelector(s);let S={files:{},cap:10},sel=null;
+const $=s=>document.querySelector(s);let S={files:{},cap:10,max:512},sel=null;
 const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e};
 const hue=n=>{let k=0;for(const c of n)k=(k*31+c.charCodeAt(0))%360;return k},col=n=>`hsl(${hue(n)} 68% 56%)`;
 const fmt=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB';
-const nb=f=>(f.nodes||[]).reduce((a,n)=>a+n.max-n.min+1,0)||Math.max(1,Math.ceil(f.size/1048576));
+const nb=f=>(f.nodes||[]).reduce((a,n)=>a+n.max-n.min+1,0)||f.blocks||Math.max(1,Math.ceil(f.size/1048576));
 function log(m,t){const d=h('div',t,new Date().toLocaleTimeString()+'  '+m);$('#log').prepend(d)}
 function busy(b){$('#bar').hidden=!b;document.body.classList.toggle('busy',b)}
 function render(){const p=$('#pill');p.className='pill '+(S.connected?'ok':'er');p.textContent=S.connected?'Conectado':'Sin conexión';$('#detail').textContent=S.detail||'';
- $('#lim').textContent='o haz clic para elegirlo · máximo '+S.cap+' MB';
+ $('#lim').textContent='o haz clic para elegirlo · máximo '+S.max+' MB';
  const F=Object.entries(S.files),sv={};F.forEach(([n,f])=>(f.nodes||[]).forEach(x=>{sv[x.srv]=sv[x.srv]||[];for(let i=x.min;i<=x.max;i++)sv[x.srv].push([n,i])}));
  $('#s1').textContent=F.length;$('#s2').textContent=F.reduce((a,[,f])=>a+nb(f),0);$('#s3').textContent=Object.keys(sv).length;$('#s4').textContent=fmt(F.reduce((a,[,f])=>a+f.size,0));
  const box=$('#files');box.replaceChildren();if(!F.length)box.append(h('div','empty','Aún no hay archivos. ¡Sube el primero!'));
- F.forEach(([n,f])=>{const r=h('div','row'+(sel===n?' sel':'')),ic=h('div','ico',(n.split('.').pop()||'').slice(0,4)),m=h('div','nm'),b=h('button','','Descargar'),x=h('button','del','Eliminar');
-  ic.style.background=col(n);m.append(h('b','',n),h('span','',fmt(f.size)+' · '+nb(f)+' bloque(s) · '+((f.nodes||[]).length||'?')+' servidor(es) · '+f.time));
+ F.forEach(([n,f])=>{const r=h('div','row'+(sel===n?' sel':'')),ic=h('div','ico',(n.includes('.')?n.split('.').pop():'').slice(0,4)),m=h('div','nm'),b=h('button','','Descargar'),x=h('button','del','Eliminar'),s=h('span','',(f.approx?'≈ ':'')+fmt(f.size)+' · '+nb(f)+' bloque(s) · '+((f.nodes||[]).length||'?')+' servidor(es) · '+f.time);
+  ic.style.background=col(n);m.append(h('b','',n),s);if(f.busy){s.append(' · ');s.append(h('em','','en uso'));x.disabled=true;x.title='El archivo se está usando'}
   r.onclick=()=>{sel=sel===n?null:n;render()};b.onclick=e=>{e.stopPropagation();download(n)};x.onclick=e=>{e.stopPropagation();del(n)};r.append(ic,m,b,x);box.append(r)});
  const mp=$('#map');mp.replaceChildren();if(!Object.keys(sv).length)mp.append(h('div','empty','Sube un archivo para ver cómo se reparte entre los servidores'));
  Object.entries(sv).forEach(([ip,bl])=>{const c=h('div','srv'),hd=h('div','hd',ip),q=h('div','sq');hd.append(h('span','',bl.length+' / '+S.cap+' bloques'));
   for(let i=0;i<Math.max(S.cap,bl.length);i++){const s=h('i');if(bl[i]){s.style.background=col(bl[i][0]);s.title=bl[i][0]+' · bloque '+(bl[i][1]+1);if(sel&&sel!==bl[i][0])s.className='dim'}q.append(s)}
   c.append(hd,q);mp.append(c)})}
+async function refresh(){try{S=await (await fetch('/api/status')).json();if(sel&&!S.files[sel])sel=null;render()}catch(e){log('Error de comunicación: '+e,'er')}}
 async function act(url,opt,ok){busy(true);try{const r=await fetch(url,opt),j=await r.json();(j.lines||[]).forEach(l=>log(l,j.ok?'':'er'));if(j.ok&&ok)log(ok,'ok');if(j.files){S=j;if(sel&&!S.files[sel])sel=null;render()}}catch(e){log('Error de comunicación: '+e,'er')}finally{busy(false)}}
-function upload(f){if(!f)return;if(f.size>S.cap*1048576)return log('El archivo supera los '+S.cap+' MB','er');log('Subiendo '+f.name+'…');act('/api/upload',{method:'POST',headers:{'X-Filename':encodeURIComponent(f.name)},body:f},'✔ '+f.name+' guardado en la nube')}
-async function download(n){busy(true);log('Descargando '+n+'…');try{const r=await fetch('/api/download?name='+encodeURIComponent(n));if(!r.ok){((await r.json()).lines||[]).forEach(l=>log(l,'er'));return}
- const a=h('a');a.href=URL.createObjectURL(await r.blob());a.download=n;a.click();log('✔ '+n+' descargado','ok');S=await (await fetch('/api/status')).json();render()}catch(e){log('Error: '+e,'er')}finally{busy(false)}}
+function upload(f){if(!f)return;if(f.size>S.max*1048576)return log('El archivo supera los '+S.max+' MB','er');log('Subiendo '+f.name+'…');act('/api/upload',{method:'POST',headers:{'X-Filename':encodeURIComponent(f.name)},body:f},'✔ '+f.name+' guardado en la nube')}
+async function download(n){busy(true);log('Descargando '+n+'…');try{const r=await fetch('/api/download?name='+encodeURIComponent(n));if(!r.ok){((await r.json()).lines||[]).forEach(l=>log(l,'er'));await refresh();return}
+ const a=h('a');a.href=URL.createObjectURL(await r.blob());a.download=n;a.click();URL.revokeObjectURL(a.href);log('✔ '+n+' descargado','ok');await refresh()}catch(e){log('Error: '+e,'er')}finally{busy(false)}}
 function del(n){if(confirm('¿Eliminar '+n+' de la nube?'))act('/api/delete',{method:'POST',body:JSON.stringify({name:n})},'✔ '+n+' eliminado')}
 const dz=$('#drop');dz.onclick=()=>$('#file').click();$('#file').onchange=e=>{upload(e.target.files[0]);e.target.value=''};
 ['dragover','dragenter'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.add('over')}));['dragleave','drop'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.remove('over')}));
 dz.addEventListener('drop',e=>upload(e.dataTransfer.files[0]));
 $('#by').onclick=()=>{const n=$('#nm').value.trim();if(n){download(n);$('#nm').value=''}};$('#nm').onkeydown=e=>{if(e.key==='Enter')$('#by').click()};
+$('#rf').onclick=()=>act('/api/refresh',{method:'POST'},'✔ Lista actualizada');
 $('#re').onclick=()=>{log('Reconectando…');act('/api/connect',{method:'POST'},'✔ Conexión establecida')};
 fetch('/api/status').then(r=>r.json()).then(s=>{S=s;render();log(s.connected?'Conectado: '+s.detail:'Sin conexión con el DNS',s.connected?'ok':'er')});
 </script></body></html>

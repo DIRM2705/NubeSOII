@@ -4,7 +4,7 @@ import grpc
 import warnings
 
 from google.protobuf import empty_pb2 as google_dot_protobuf_dot_empty__pb2
-from . import server_pb2 as server_pb2
+from protos.server import server_pb2 as server_pb2
 
 GRPC_GENERATED_VERSION = '1.85.3'
 GRPC_VERSION = grpc.__version__
@@ -47,7 +47,7 @@ class NotifyMainServStub:
                 _registered_method=True)
         self.delete_file = channel.unary_unary(
                 '/NotifyMainServ/delete_file',
-                request_serializer=server_pb2.FileRequest.SerializeToString,
+                request_serializer=server_pb2.DeleteRequest.SerializeToString,
                 response_deserializer=server_pb2.BlocksDeletionResponse.FromString,
                 _registered_method=True)
         self.commit_file = channel.unary_unary(
@@ -79,6 +79,11 @@ class NotifyMainServStub:
                 '/NotifyMainServ/replicate',
                 request_serializer=server_pb2.ReplicationRequest.SerializeToString,
                 response_deserializer=server_pb2.ReplicationResponse.FromString,
+                _registered_method=True)
+        self.list_files = channel.unary_unary(
+                '/NotifyMainServ/list_files',
+                request_serializer=google_dot_protobuf_dot_empty__pb2.Empty.SerializeToString,
+                response_deserializer=server_pb2.ServerFilesResponse.FromString,
                 _registered_method=True)
 
 
@@ -139,6 +144,12 @@ class NotifyMainServServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def list_files(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_NotifyMainServServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -154,7 +165,7 @@ def add_NotifyMainServServicer_to_server(servicer, server):
             ),
             'delete_file': grpc.unary_unary_rpc_method_handler(
                     servicer.delete_file,
-                    request_deserializer=server_pb2.FileRequest.FromString,
+                    request_deserializer=server_pb2.DeleteRequest.FromString,
                     response_serializer=server_pb2.BlocksDeletionResponse.SerializeToString,
             ),
             'commit_file': grpc.unary_unary_rpc_method_handler(
@@ -186,6 +197,11 @@ def add_NotifyMainServServicer_to_server(servicer, server):
                     servicer.replicate,
                     request_deserializer=server_pb2.ReplicationRequest.FromString,
                     response_serializer=server_pb2.ReplicationResponse.SerializeToString,
+            ),
+            'list_files': grpc.unary_unary_rpc_method_handler(
+                    servicer.list_files,
+                    request_deserializer=google_dot_protobuf_dot_empty__pb2.Empty.FromString,
+                    response_serializer=server_pb2.ServerFilesResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -267,7 +283,7 @@ class NotifyMainServ:
             request,
             target,
             '/NotifyMainServ/delete_file',
-            server_pb2.FileRequest.SerializeToString,
+            server_pb2.DeleteRequest.SerializeToString,
             server_pb2.BlocksDeletionResponse.FromString,
             options,
             channel_credentials,
@@ -431,6 +447,33 @@ class NotifyMainServ:
             '/NotifyMainServ/replicate',
             server_pb2.ReplicationRequest.SerializeToString,
             server_pb2.ReplicationResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def list_files(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/NotifyMainServ/list_files',
+            google_dot_protobuf_dot_empty__pb2.Empty.SerializeToString,
+            server_pb2.ServerFilesResponse.FromString,
             options,
             channel_credentials,
             insecure,

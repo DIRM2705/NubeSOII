@@ -25,7 +25,7 @@ _sym_db = _symbol_database.Default()
 from google.protobuf import empty_pb2 as google_dot_protobuf_dot_empty__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1aprotos/server/server.proto\x1a\x1bgoogle/protobuf/empty.proto\"!\n\x0cNotification\x12\x11\n\tmiddle_ip\x18\x01 \x01(\t\"8\n\x0cInfoResponse\x12\x13\n\x0bused_blocks\x18\x01 \x01(\x05\x12\x13\n\x0b\x66ree_blocks\x18\x02 \x01(\x05\"\x1f\n\x0b\x46ileRequest\x12\x10\n\x08\x66ilename\x18\x01 \x01(\t\"0\n\x08\x43hunkMsg\x12\x11\n\tmin_block\x18\x01 \x01(\x05\x12\x11\n\tmax_block\x18\x02 \x01(\x05\"G\n\x13OverwritingResponse\x12\x16\n\x0ewritten_blocks\x18\x01 \x01(\x05\x12\x18\n\x10real_free_blocks\x18\x02 \x01(\x05\"H\n\x10\x46ileInfoResponse\x12\x1d\n\nchunk_list\x18\x01 \x03(\x0b\x32\t.ChunkMsg\x12\x15\n\rremain_blocks\x18\x02 \x01(\x05\"/\n\x16\x42locksDeletionResponse\x12\x15\n\rremain_blocks\x18\x01 \x01(\x05\"\x1c\n\x0eReplicaRequest\x12\n\n\x02ip\x18\x01 \x01(\t\"]\n\x12ReplicationRequest\x12\x11\n\toperation\x18\x01 \x01(\t\x12\x10\n\x08\x66ilename\x18\x02 \x01(\t\x12\x14\n\x0c\x62lock_number\x18\x03 \x01(\x05\x12\x0c\n\x04\x64\x61ta\x18\x04 \x01(\x0c\"7\n\x13ReplicationResponse\x12\x0f\n\x07success\x18\x01 \x01(\x08\x12\x0f\n\x07message\x18\x02 \x01(\t\"$\n\x13ReviveFilesResponse\x12\r\n\x05\x66iles\x18\x01 \x03(\t2\xe9\x03\n\x0eNotifyMainServ\x12&\n\x06notify\x12\r.Notification\x1a\r.InfoResponse\x12\x30\n\rget_file_info\x12\x0c.FileRequest\x1a\x11.FileInfoResponse\x12\x34\n\x0b\x64\x65lete_file\x12\x0c.FileRequest\x1a\x17.BlocksDeletionResponse\x12\x31\n\x0b\x63ommit_file\x12\x0c.FileRequest\x1a\x14.OverwritingResponse\x12\x33\n\rrollback_file\x12\x0c.FileRequest\x1a\x14.OverwritingResponse\x12\x39\n\x0eupdate_replica\x12\x0f.ReplicaRequest\x1a\x16.google.protobuf.Empty\x12\x36\n\x06revive\x12\x16.google.protobuf.Empty\x1a\x14.ReviveFilesResponse\x12\x32\n\theartbeat\x12\x16.google.protobuf.Empty\x1a\r.InfoResponse\x12\x38\n\treplicate\x12\x13.ReplicationRequest\x1a\x14.ReplicationResponse(\x01\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1aprotos/server/server.proto\x1a\x1bgoogle/protobuf/empty.proto\"!\n\x0cNotification\x12\x11\n\tmiddle_ip\x18\x01 \x01(\t\"8\n\x0cInfoResponse\x12\x13\n\x0bused_blocks\x18\x01 \x01(\x05\x12\x13\n\x0b\x66ree_blocks\x18\x02 \x01(\x05\"\x1f\n\x0b\x46ileRequest\x12\x10\n\x08\x66ilename\x18\x01 \x01(\t\"0\n\x08\x43hunkMsg\x12\x11\n\tmin_block\x18\x01 \x01(\x05\x12\x11\n\tmax_block\x18\x02 \x01(\x05\"G\n\x13OverwritingResponse\x12\x16\n\x0ewritten_blocks\x18\x01 \x01(\x05\x12\x18\n\x10real_free_blocks\x18\x02 \x01(\x05\"H\n\x10\x46ileInfoResponse\x12\x1d\n\nchunk_list\x18\x01 \x03(\x0b\x32\t.ChunkMsg\x12\x15\n\rremain_blocks\x18\x02 \x01(\x05\"1\n\rDeleteRequest\x12\x10\n\x08\x66ilename\x18\x01 \x01(\t\x12\x0e\n\x06\x62locks\x18\x02 \x03(\x05\"c\n\x16\x42locksDeletionResponse\x12\x15\n\rremain_blocks\x18\x01 \x01(\x05\x12\x1c\n\x14previous_free_blocks\x18\x02 \x01(\x05\x12\x14\n\x0ctotal_blocks\x18\x03 \x01(\x05\"\x1c\n\x0eReplicaRequest\x12\n\n\x02ip\x18\x01 \x01(\t\"]\n\x12ReplicationRequest\x12\x11\n\toperation\x18\x01 \x01(\t\x12\x10\n\x08\x66ilename\x18\x02 \x01(\t\x12\x14\n\x0c\x62lock_number\x18\x03 \x01(\x05\x12\x0c\n\x04\x64\x61ta\x18\x04 \x01(\x0c\"7\n\x13ReplicationResponse\x12\x0f\n\x07success\x18\x01 \x01(\x08\x12\x0f\n\x07message\x18\x02 \x01(\t\"$\n\x13ReviveFilesResponse\x12\r\n\x05\x66iles\x18\x01 \x03(\t\"B\n\x0fServerFileEntry\x12\x10\n\x08\x66ilename\x18\x01 \x01(\t\x12\x1d\n\nchunk_list\x18\x02 \x03(\x0b\x32\t.ChunkMsg\"6\n\x13ServerFilesResponse\x12\x1f\n\x05\x66iles\x18\x01 \x03(\x0b\x32\x10.ServerFileEntry2\xa7\x04\n\x0eNotifyMainServ\x12&\n\x06notify\x12\r.Notification\x1a\r.InfoResponse\x12\x30\n\rget_file_info\x12\x0c.FileRequest\x1a\x11.FileInfoResponse\x12\x36\n\x0b\x64\x65lete_file\x12\x0e.DeleteRequest\x1a\x17.BlocksDeletionResponse\x12\x31\n\x0b\x63ommit_file\x12\x0c.FileRequest\x1a\x14.OverwritingResponse\x12\x33\n\rrollback_file\x12\x0c.FileRequest\x1a\x14.OverwritingResponse\x12\x39\n\x0eupdate_replica\x12\x0f.ReplicaRequest\x1a\x16.google.protobuf.Empty\x12\x36\n\x06revive\x12\x16.google.protobuf.Empty\x1a\x14.ReviveFilesResponse\x12\x32\n\theartbeat\x12\x16.google.protobuf.Empty\x1a\r.InfoResponse\x12\x38\n\treplicate\x12\x13.ReplicationRequest\x1a\x14.ReplicationResponse(\x01\x12:\n\nlist_files\x12\x16.google.protobuf.Empty\x1a\x14.ServerFilesResponseb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -44,16 +44,22 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['_OVERWRITINGRESPONSE']._serialized_end=306
   _globals['_FILEINFORESPONSE']._serialized_start=308
   _globals['_FILEINFORESPONSE']._serialized_end=380
-  _globals['_BLOCKSDELETIONRESPONSE']._serialized_start=382
-  _globals['_BLOCKSDELETIONRESPONSE']._serialized_end=429
-  _globals['_REPLICAREQUEST']._serialized_start=431
-  _globals['_REPLICAREQUEST']._serialized_end=459
-  _globals['_REPLICATIONREQUEST']._serialized_start=461
-  _globals['_REPLICATIONREQUEST']._serialized_end=554
-  _globals['_REPLICATIONRESPONSE']._serialized_start=556
-  _globals['_REPLICATIONRESPONSE']._serialized_end=611
-  _globals['_REVIVEFILESRESPONSE']._serialized_start=613
-  _globals['_REVIVEFILESRESPONSE']._serialized_end=649
-  _globals['_NOTIFYMAINSERV']._serialized_start=652
-  _globals['_NOTIFYMAINSERV']._serialized_end=1141
+  _globals['_DELETEREQUEST']._serialized_start=382
+  _globals['_DELETEREQUEST']._serialized_end=431
+  _globals['_BLOCKSDELETIONRESPONSE']._serialized_start=433
+  _globals['_BLOCKSDELETIONRESPONSE']._serialized_end=532
+  _globals['_REPLICAREQUEST']._serialized_start=534
+  _globals['_REPLICAREQUEST']._serialized_end=562
+  _globals['_REPLICATIONREQUEST']._serialized_start=564
+  _globals['_REPLICATIONREQUEST']._serialized_end=657
+  _globals['_REPLICATIONRESPONSE']._serialized_start=659
+  _globals['_REPLICATIONRESPONSE']._serialized_end=714
+  _globals['_REVIVEFILESRESPONSE']._serialized_start=716
+  _globals['_REVIVEFILESRESPONSE']._serialized_end=752
+  _globals['_SERVERFILEENTRY']._serialized_start=754
+  _globals['_SERVERFILEENTRY']._serialized_end=820
+  _globals['_SERVERFILESRESPONSE']._serialized_start=822
+  _globals['_SERVERFILESRESPONSE']._serialized_end=876
+  _globals['_NOTIFYMAINSERV']._serialized_start=879
+  _globals['_NOTIFYMAINSERV']._serialized_end=1430
 # @@protoc_insertion_point(module_scope)

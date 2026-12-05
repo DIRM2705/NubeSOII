@@ -222,7 +222,7 @@ def upload(archivo : Path, dest : str):
                 return
             case UploadCodes._ABSENT_FILE.value:
                 print("Escribiendo el archivo")
-        filename = f"{dest}/{archivo.with_suffix("").name}" 
+        filename = f"{dest}/{archivo.name}" 
         threads = []
         addresses = []
         for node in resp.nodes:
@@ -278,7 +278,7 @@ def download(archivo : Path, target_dir : str = "."):
             for chunk in resp.chunks:
                 daemon = SFTPTransactionDaemon(SFTPTransactionDaemon._DOWNLOAD_TRANSACTION, chunk.srv_addr)
                 threads.append(
-                    daemon_pool.submit(daemon.run, blocks[chunk.min : chunk.max + 1], chunk.min, str(archivo.with_suffix("")))
+                    daemon_pool.submit(daemon.run, blocks[chunk.min : chunk.max + 1], chunk.min, str(archivo))
                 )
                  
             done, not_done = wait(threads, return_when="FIRST_EXCEPTION")

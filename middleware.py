@@ -71,31 +71,6 @@ def CLEAR_DOWNLOAD(ctrl_bit: int) -> int:
 File_table = {}
 file_table_lock = Lock()
 
-def _root_name(filename: str) -> str:
-    """Nombre sin extensión: así se guardan los bloques en los servidores."""
-    return filename.rsplit(".", 1)[0]
-
-
-def _resolve_key(filename: str):
-    """
-    Devuelve la llave de File_table que corresponde al nombre del cliente.
-
-    Las entradas reconstruidas desde los servidores no conservan la extensión
-    (los bloques se guardan como "<nombre>_<n>"). La primera vez que el cliente
-    se refiere a una de ellas con su nombre completo, la entrada se renombra.
-    Debe llamarse con file_table_lock adquirido.
-    """
-    if filename in File_table:
-        return filename
-
-    root = _root_name(filename)
-    if root != filename and root in File_table:
-        File_table[filename] = File_table.pop(root)
-        return filename
-
-    return None
-
-
 known_servs = None
 replica_cl = CircularList()
 
@@ -182,12 +157,11 @@ config.read("middleware.config")
 class FileService(FileServiceServicer):
 
     def subir_archivo(self, request, context):
-        filename = request.nombre_archivo.rsplit(".", 1)[0]
+        filename = request.nombre_archivo
         file_size = request.tam_archivo
         needed_blocks = ceil(file_size / BLOCK_SIZE)
 
         with file_table_lock:
-            _resolve_key(request.nombre_archivo)
             file_status = File_table.get(
                 request.nombre_archivo,
                 [0, 0, 0, set()],
@@ -282,12 +256,11 @@ class FileService(FileServiceServicer):
 
     def confirm_upload(self, request, context):
         with file_table_lock:
-            _resolve_key(request.filename)
             if request.filename not in File_table:
                 return Empty()
 
             addresses = request.srv_addr
-            root_filename = request.filename.rsplit(".", 1)[0]
+            root_filename = request.filename
 
             if request.status:
                 # La carga terminó correctamente: los bloques ya reservados
@@ -341,7 +314,6 @@ class FileService(FileServiceServicer):
 
     def confirm_download(self, request, context):
         with file_table_lock:
-            _resolve_key(request.filename)
             if request.filename not in File_table:
                 return Empty()
 
@@ -463,7 +435,6 @@ class FileService(FileServiceServicer):
 
     def descargar_archivo(self, request, context):
         with file_table_lock:
-            _resolve_key(request.nombre_archivo)
             if request.nombre_archivo not in File_table:
                 return DownloadResponse(
                     ack=DownloadCodes._ABSENT_FILE.value,
@@ -485,7 +456,7 @@ class FileService(FileServiceServicer):
 
         chunks, _ = self.get_file_chunks(
             file_status[-1],
-            request.nombre_archivo.rsplit(".", 1)[0],
+            request.nombre_archivo,
         )
 
         return DownloadResponse(
@@ -527,7 +498,7 @@ class FileService(FileServiceServicer):
 
     def eliminar_archivo(self, request, context):
         with file_table_lock:
-            if _resolve_key(request.nombre_archivo) is None:
+            if request.nombre_archivo not in File_table:
                 context.abort(
                     grpc.StatusCode.NOT_FOUND,
                     "El archivo no existe",
@@ -542,8 +513,8 @@ class FileService(FileServiceServicer):
                     "El archivo está en uso",
                 )
 
-            # Los servidores guardan los bloques sin la extensión.
-            root_filename = _root_name(request.nombre_archivo)
+            # Los servidores guardan los bloques con el nombre completo.
+            root_filename = request.nombre_archivo
             srv_addrs = file_data[-1]
 
             # Se consultan los bloques que realmente existen en los
@@ -700,8 +671,7 @@ class StorageDaemon(Thread):
         if recovery_ok and recovered_files:
             with file_table_lock:
                 for filename, file_status in File_table.items():
-                    root_filename = filename.rsplit(".", 1)[0]
-                    if root_filename in recovered_files and dead_server in file_status[-1]:
+                    if filename in recovered_files and dead_server in file_status[-1]:
                         file_status[-1].discard(dead_server)
                         file_status[-1].add(successor)
 
@@ -849,9 +819,9 @@ def rebuild_file_table() -> int:
     el total de bloques es la cantidad de bloques distintos y las direcciones
     son los servidores que tienen al menos un bloque.
 
-    Los servidores no guardan la extensión, por lo que las entradas quedan con
-    el nombre sin extensión hasta que el cliente las referencia (ver
-    _resolve_key). No sobrescribe archivos que ya estén en la tabla.
+    Los bloques se guardan como "<nombre.ext>_<n>", así que el nombre que
+    reporta cada servidor ya incluye la extensión.
+    No sobrescribe archivos que ya estén en la tabla.
     Devuelve cuántos archivos se agregaron.
     """
     try:
@@ -877,10 +847,9 @@ def rebuild_file_table() -> int:
     added = 0
 
     with file_table_lock:
-        known_roots = {_root_name(name) for name in File_table}
 
         for root_filename, (blocks, servers) in recovered.items():
-            if not blocks or root_filename in known_roots:
+            if not blocks or root_filename in File_table:
                 continue
 
             if len(blocks) != max(blocks) + 1:

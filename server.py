@@ -424,14 +424,48 @@ class Notifier(NotifyMainServServicer):
  
  
     def revive(self, request, context):
-        bak_files = list([f for f in Path(config["Filesystem"]['blocks_path']).iterdir() if f.is_file() and f.name.endswith(".bak")])
-        files = set()
-        for file in bak_files:
-            file.rename(file.with_suffix(""))
-            files.add("_".join(file.name.split("_")[:-1]))
- 
-        return ReviveFilesResponse(files=files)
- 
+        """Convierte en bloques reales los respaldos del servidor caído.
+
+        La tabla local y used_blocks se actualizan sin esperar al watchdog,
+        para que heartbeat/get_file_info no anuncien capacidad incorrecta.
+        """
+        blocks_path = Path(config["Filesystem"]["blocks_path"])
+        recovered_files = set()
+
+        with file_table_lock:
+            for bak_file in blocks_path.iterdir():
+                if not bak_file.is_file() or bak_file.suffix != ".bak":
+                    continue
+
+                real_file = bak_file.with_suffix("")
+                parsed = parse_block(real_file.name)
+                if parsed is None:
+                    print(f"Respaldo ignorado por nombre inválido: {bak_file.name}")
+                    continue
+
+                root_name, block_number = parsed
+
+                # Si el bloque real ya existe, se conserva el real y se
+                # elimina el respaldo redundante. Nunca se sobrescribe.
+                if real_file.exists():
+                    bak_file.unlink(missing_ok=True)
+                else:
+                    bak_file.replace(real_file)
+
+                recovered_files.add(root_name)
+                chunks = file_table.setdefault(root_name, [])
+                binary_fit(block_number, chunks)
+
+            update_used_blocks()
+
+        print(
+            f"Archivos recuperados desde .bak: {sorted(recovered_files)}; "
+            f"bloques ocupados: {used_blocks}"
+        )
+
+        return ReviveFilesResponse(files=recovered_files)
+
+
 def send_replica(operation, filename, block_number, file_path=None):
  
     with replica_lock:

@@ -73,6 +73,8 @@ total_free_blocks_lock = Lock()
 # Serializa las asignaciones para que dos subidas no reserven simultáneamente
 # la misma capacidad del árbol.
 allocation_lock = Lock()
+# Serializa cambios de topología para evitar reconfiguraciones simultáneas.
+topology_lock = Lock()
 
 
 class TreeBlock:
@@ -533,6 +535,154 @@ class StorageDaemon(Thread):
         self._local_ip = local_ip
         self._stop_event = Event()
 
+    def _remove_from_tree(self, server_addr: str):
+        try:
+            tree_block.remove(server_addr)
+        except ValueError:
+            pass
+
+    def _recover_failed_server(self, dead_server: str, active_services: set):
+        """Repara el anillo tras la caída de un servidor.
+
+        La topología es S -> siguiente(S): el siguiente servidor conserva
+        los .bak de S. Por eso se ejecuta revive en el sucesor, y después
+        el predecesor de S empieza a replicar en ese sucesor.
+        """
+        node = replica_cl.find(dead_server)
+        if node is None:
+            self._remove_from_tree(dead_server)
+            return
+
+        predecessor = node.prev.value
+        successor = node.next.value
+
+        # El servidor inmediatamente siguiente es quien contiene los .bak
+        # del servidor caído. No se puede recuperar esa copia desde otro nodo.
+        recovered_files = set()
+        recovery_ok = False
+
+        if successor in active_services:
+            try:
+                _, revive_response = known_servs.call_srv(
+                    "revive",
+                    Empty(),
+                    successor,
+                )
+                if revive_response is not None:
+                    recovered_files = set(revive_response.files)
+                    recovery_ok = True
+                    print(
+                        f"{successor} recuperó los respaldos de "
+                        f"{dead_server}: {sorted(recovered_files)}"
+                    )
+            except grpc.RpcError as error:
+                print(
+                    f"ERROR: no se pudieron recuperar en {successor} "
+                    f"los respaldos de {dead_server}: {error}"
+                )
+        else:
+            print(
+                f"ERROR: el sucesor {successor} de {dead_server} también "
+                "está inactivo; no hay una copia disponible para revive"
+            )
+
+        # Actualizar el catálogo solo para los archivos que revive confirmó.
+        if recovery_ok and recovered_files:
+            with file_table_lock:
+                for filename, file_status in File_table.items():
+                    root_filename = filename.rsplit(".", 1)[0]
+                    if root_filename in recovered_files and dead_server in file_status[-1]:
+                        file_status[-1].discard(dead_server)
+                        file_status[-1].add(successor)
+
+        # El servidor muerto deja de pertenecer al anillo y al árbol de espacio.
+        replica_cl.remove(dead_server)
+        self._remove_from_tree(dead_server)
+
+        # revive convirtió .bak en archivos reales; refrescar la capacidad
+        # del sucesor antes de que el middleware vuelva a asignarle bloques.
+        if recovery_ok:
+            try:
+                _, info = known_servs.call_srv("heartbeat", Empty(), successor)
+                if info is not None:
+                    tree_block.insert(info.free_blocks, successor)
+            except grpc.RpcError as error:
+                print(f"No se pudo actualizar el espacio libre de {successor}: {error}")
+
+        # El predecesor perdió su destino de réplica. Ahora replica en el
+        # sucesor del servidor caído. update_replica vuelve a enviar todos
+        # sus bloques reales como .bak al nuevo destino.
+        if predecessor != dead_server and predecessor in active_services:
+            if successor in active_services and predecessor != successor:
+                try:
+                    known_servs.call_srv(
+                        "update_replica",
+                        ReplicaRequest(ip=successor),
+                        predecessor,
+                    )
+                    print(
+                        f"Topología reparada: {predecessor} -> {successor}; "
+                        "se inició la resincronización de sus bloques"
+                    )
+                except grpc.RpcError as error:
+                    print(
+                        f"ERROR conectando la réplica {predecessor} -> "
+                        f"{successor}: {error}"
+                    )
+            else:
+                print(
+                    f"No es posible mantener dos copias: solo queda "
+                    f"{predecessor} para cubrir el enlace de {dead_server}. "
+                    "Se necesita otro servidor activo."
+                )
+
+    def _add_new_server(self, server_addr: str):
+        """Inserta un nodo y cierra el anillo de replicación."""
+        previous_serv = replica_cl.insert_at_end(server_addr)
+
+        try:
+            _, info = known_servs.call_srv(
+                "notify",
+                Notification(middle_ip=self._local_ip),
+                server_addr,
+            )
+            if info is not None:
+                tree_block.insert(info.free_blocks, server_addr)
+                print(
+                    f"Servidor nuevo {server_addr}: "
+                    f"{info.free_blocks} bloques libres"
+                )
+        except grpc.RpcError as error:
+            print(f"No se pudo consultar el espacio de {server_addr}: {error}")
+
+        # El nodo anterior pasa a replicar en el nodo recién incorporado.
+        if previous_serv and previous_serv != server_addr:
+            try:
+                known_servs.call_srv(
+                    "update_replica",
+                    ReplicaRequest(ip=server_addr),
+                    previous_serv,
+                )
+            except grpc.RpcError as error:
+                print(
+                    f"No se pudo configurar {previous_serv} -> "
+                    f"{server_addr}: {error}"
+                )
+
+            # Cerrar el anillo: el nodo nuevo replica en el head.
+            head = replica_cl.to_list()[0]
+            if head != server_addr:
+                try:
+                    known_servs.call_srv(
+                        "update_replica",
+                        ReplicaRequest(ip=head),
+                        server_addr,
+                    )
+                except grpc.RpcError as error:
+                    print(
+                        f"No se pudo configurar {server_addr} -> {head}: {error}"
+                    )
+
     def run(self):
         global known_servs
         global total_free_blocks
@@ -553,7 +703,6 @@ class StorageDaemon(Thread):
                     resp.alive,
                     NotifyMainServStub,
                 )
-                print("Bloques libres reportados por DNS:", total_free_blocks)
 
             active_services = {
                 serv
@@ -561,90 +710,21 @@ class StorageDaemon(Thread):
                 if alive
             }
 
-            # 1. Eliminar servidores inactivos de la lista de réplicas
-            # y del árbol de capacidad.
-            for serv in replica_cl.to_list():
-                if serv not in active_services:
-                    node = replica_cl.find(serv)
-                    replica_serv = node.prev.value
+            with topology_lock:
+                # Primero reparar los servidores que desaparecieron.
+                for serv in replica_cl.to_list():
+                    if serv not in active_services:
+                        self._recover_failed_server(serv, active_services)
 
-                    try:
-                        _, response = known_servs.call_srv(
-                            "revive",
-                            Empty(),
-                            replica_serv,
-                        )
-                    except grpc.RpcError as error:
-                        print(
-                            f"No se pudo recuperar la réplica de {serv}:",
-                            error,
-                        )
-                        response = None
+                # Después incorporar los servidores nuevos.
+                current_services = set(replica_cl.to_list())
+                for serv, alive in zip(resp.services, resp.alive):
+                    if alive and serv not in current_services:
+                        self._add_new_server(serv)
+                        current_services.add(serv)
 
-                    if response:
-                        with file_table_lock:
-                            for filename in response.files:
-                                if filename in File_table:
-                                    File_table[filename][-1] = {
-                                        replica_serv if address == serv else address
-                                        for address in File_table[filename][-1]
-                                    }
+                replica_cl.move_to_head()
 
-                    replica_cl.remove(serv)
-
-                    try:
-                        tree_block.remove(serv)
-                    except ValueError:
-                        pass
-
-            # 2. Insertar servidores nuevos en replica_cl y tree_block.
-            current_services = set(replica_cl.to_list())
-
-            for serv, alive in zip(resp.services, resp.alive):
-                if not alive or serv in current_services:
-                    continue
-
-                previous_serv = replica_cl.insert_at_end(serv)
-
-                # Consultar al servidor recién descubierto para conocer
-                # su capacidad libre inicial.
-                try:
-                    _, response = known_servs.call_srv(
-                        "notify",
-                        Notification(middle_ip=self._local_ip),
-                        serv,
-                    )
-
-                    if response is not None:
-                        tree_block.insert(response.free_blocks, serv)
-                        print(
-                            f"Servidor nuevo {serv}: "
-                            f"{response.free_blocks} bloques libres"
-                        )
-
-                except grpc.RpcError as error:
-                    print(
-                        f"No se pudo consultar el espacio libre de {serv}:",
-                        error,
-                    )
-
-                # Actualizar la réplica del servidor anterior.
-                if previous_serv and previous_serv != serv:
-                    try:
-                        known_servs.call_srv(
-                            "update_replica",
-                            ReplicaRequest(ip=previous_serv),
-                            serv,
-                        )
-                    except grpc.RpcError as error:
-                        print(
-                            f"No se pudo actualizar la réplica de {serv}:",
-                            error,
-                        )
-
-                current_services.add(serv)
-
-            replica_cl.move_to_head()
             time.sleep(1)
 
         self._channel.close()

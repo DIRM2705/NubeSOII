@@ -64,15 +64,20 @@ El diseño del sistema de almacenamiento contempla 4 módulos esenciales
 
 La comunicación, mostrada en la \textbf{Fig. \ref{fig:arquitectura-nube}},  se lleva a cabo de la siguiente manera:
 
-El cliente se autentica mandando una clave pública al middleware para un intercambio de claves usando ed25519 con los servidores de almacenamiento. Además, cuando lo requiera, envía solicitudes para cargar y descargar archivos. En ambos casos, el servidor le retorna las direcciones de los servidores necesarias junto con los bloques libres o los bloques con la información del archivo respectivamente, esto le permite a los clientes hacer el intercambio de archivos de manera directa aprovechando el protocolo \textbf{sftp}.
+El cliente se autentica mandando una clave pública al middleware para un intercambio de claves usando ed25519 con los servidores de almacenamiento. Además, cuando lo requiera, envía solicitudes para cargar y descargar archivos. En ambos casos, el orquestador le retorna las direcciones de los servidores necesarias junto con los bloques libres o los bloques con la información del archivo respectivamente, esto le permite a los clientes hacer el intercambio de archivos de manera directa aprovechando el protocolo \textbf{sftp}.
 
-Para robustecer el sistema, los clientes nunca sobreescriben los datos que se encuentran en el servidor. Siempre se escriben los cambios de los archivos en bloques libres del servidor como archivos temporales. (\textbf{IDEA:} Para esto, cada servidor siempre reserva una cantidad de bloques para sobreescritura, esta cantidad de bloques debe ser de, al menos, el 20\% de su capacidad de escritura)
-
+Para robustecer el sistema, los clientes nunca sobreescriben los datos que se encuentran en el servidor. Siempre se escriben los cambios de los archivos en bloques libres del servidor como archivos temporales. 
 Hay dos operaciones más que ocurren de cliente a middleware: la confirmación y la eliminación. En la primera, el cliente confirma que recibió o envió los bloques del archivo y los servidores que contestaron la petición sftp correctamente. En caso de que algún bloque no completara su transacción, el middleware puede asignar nuevas direcciones para cumplir la transacción. En la operación para eliminar, el cliente envía la solicitud de un archivo y el middleware gestiona la eliminación de los bloques y replicas directamente con los servidores. En este caso, no existe comunicación sftp entre clientes y servidores de archivos.
  
 El middleware se comunica de más maneras con los servidores de almacenamiento, después de la confirmación de una transacción de carga, se envía una solicitud a los servidores que les informa que pueden sobreescribir los archivos originales. Además, cada servidor retorna su nuevo número de bloques libres para contrastar con la información que mantiene de manera interna el middleware.
 
-(\textbf{IDEA:} Los servidores también pueden comunicarse con el middleware para enviar una señal de \textit{rollback} en caso de que una subida no se haya completado por desconexión con el cliente)
+Una vez iniciada una transacción, se le da al cliente un tiempo máximo calculado como 
+
+\[
+    t_{max} = TIMEOUT \times bloques
+\]
+
+para confirmarla, de no hacerlo, la operación se cancelará en automático asumiendo que el cliente se desconcetó inesperadamente y se producirá un \textit{rollback} de ser necesario.
 
 El DNS como su nombre lo indica, permite resolver los nombres de los dominios. Esta aplicación lo utiliza para mantener actualizadas las direcciones de cada uno de los servicios, en consecuencia, cada middleware activo y servidor de almacenamiento tiene que registrarse al crearse. Con esto, los clientes siempre pueden obtener una dirección válida de middleware si la dirección en su caché no funcionz. Los middleware monitorean constantemente la llegada de nuevos servidores de almacenamiento por medio de un demonio, y los servidores pueden obtener la dirección del middleware activo al crearse.
 
@@ -225,7 +230,9 @@ Para la carga y descarga se creó un \textit{pool} de hilos con número de traba
 
 \subsection{Arquitectura del orquestador}
 
-La función principal del orquestador es mantener una tabla de directorios para facilitar la gestión de archivos en el sistema. La tabla de directorios se representa como una tabla hash como se muestra en el ejemplo de la \textbf{Fig. \ref{fig:tabla-hash}}, los nombres de los archivos funcionan como claves que asocian el número total de bloques, un bit \textit{dirty/clean} y un arreglo con las direcciones ip de los servidores que contienen sus bloques.
+La función principal del orquestador es mantener una tabla de directorios para facilitar la gestión de archivos en el sistema. La tabla de directorios se representa como una tabla hash como se muestra en el ejemplo de la \textbf{Fig. \ref{fig:tabla-hash}}, los nombres de los archivos funcionan como claves que asocian el número total de bloques, dos bits de control, el número de descargas activas y un arreglo con las direcciones ip de los servidores que contienen sus bloques.
+
+Es importante detallar los bits de control, el menos significativo es el bit \textit{dirty/clean}, este se activa cuando algún cliente está modificando el archivo para evitar inconsistencias. El segundo bit, es el bit de descarga. Este se activa si hay al menos un cliente descargando el archivo para evitar que otros lo sobreescriban.
 
 \begin{figure}[htbp]
 \centering
@@ -256,13 +263,13 @@ La función principal del orquestador es mantener una tabla de directorios para 
 % Encabezados
 \node[enc] at (0,1.2)    {Llave\\\texttt{filename}};
 \node[enc] at (4.2,1.2)  {\texttt{total\_blocks\_file}};
-\node[enc] at (6.6,1.2)  {\texttt{dirty\_bit}};
+\node[enc] at (6.6,1.2)  {\texttt{ctrl\_bit}};
 \node[enc] at (12.0,1.2) {\texttt{ip\_srvs}\\(lista de servidores)};
 
 % Filas
-\fila{0}{archivo1.txt}{12}{0}{10.0.0.1,10.0.0.2,10.0.0.3}
-\fila{-1.6}{foto.png}{4}{1}{10.0.0.2,10.0.0.4}
-\fila{-3.2}{datos.csv}{27}{0}{10.0.0.1,10.0.0.3,10.0.0.5}
+\fila{0}{archivo1.txt}{12}{01}{10.0.0.1,10.0.0.2,10.0.0.3}
+\fila{-1.6}{foto.png}{4}{10}{10.0.0.2,10.0.0.4}
+\fila{-3.2}{datos.csv}{27}{10}{10.0.0.1,10.0.0.3,10.0.0.5}
 
 \end{tikzpicture}%
 }
@@ -274,11 +281,11 @@ El manejo de archivos distribuidos requiere que a cada servidor incluyendo las r
 
 Al subir un archivo (\textbf{Fig. \ref{fig:gestion-carga}}), se revisa si ya había sido modificado o será creado. La creación se realiza tomando los $n$ bloques necesarios para escribir el archivo usando el algoritmo \textbf{\textit{worst fit}}. Es decir, se busca el servidor con más bloques libres para colocar ahí el archivo.
 
-En caso de que el archivo que se sube sea una modificacón, es necesario verificar si el bit \textit{dirty} está encendido, en cuyo caso se devuelve un código de error \textbf{IN\_USE} que le avisa al cliente que su carga no puede ser procesada pues el archivo está siendo sobreescrito por alguien más. Posteriormente, se verifica que los servidores que tienen los chunks asignados respondan y se actualiza el número de bloques sí el archivo creció o disminuyó en tamaño. Si se requirieran bloques extra, se aplica el algoritmo \textit{worst fit} nuevamente para obtener nuevos bloques.
+En caso de que el archivo que se sube sea una modificacón, es necesario verificar si el bit \textit{dirty} está encendido, en cuyo caso se devuelve un código de error \textbf{IN\_USE} que le avisa al cliente que su carga no puede ser procesada pues el archivo está siendo sobreescrito por alguien más. Posteriormente, se pide a los servidores que retornen los \textit{chunks} que tienen asignados y se reserva un número de bloques si el tamaño del archivo cambió. En este último caso, también se aplica el algoritmo \textit{worst fit} para obtener nuevos bloques.
 
 Una vez que se le entregan al cliente los bloques, se programa una tarea en $t = num\_bloques \times BLOCK$\_$TIMEOUT$ segundos, dónde $BLOCK$\_$TIMEOUT$ es un parámetro configurable desde middleware.config. Esta tarea se cancela cuando el cliente manda la solicitud de \textit{commit} en el flujo ideal. En caso de que esta tarea logre ejecutarse, significa que el cliente no subió el archivo correctamente. Entonces, se produce un \textit{rollback}.
 
-La descarga (\textbf{Fig. \ref{fig:gestion-descarga}}) realiza un proceso análogo a la carga. Verificando primero que el archivo exista y esté en estado \textit{clean}, para ubicar los servidores que contienen los bloques del archivo. El middleware responde al cliente con las direcciones de los servidores y los \textit{chunk} que contienen.
+La descarga (\textbf{Fig. \ref{fig:gestion-descarga}}) realiza un proceso análogo a la carga. Verificando primero que el archivo exista y esté en estado \textit{clean}, para ubicar los servidores que contienen los bloques del archivo. El middleware responde al cliente con las direcciones de los servidores y los \textit{chunks} que contienen.
 
 \tikzset{
     term/.style={rectangle, rounded corners=0.3cm, draw=black, thick,
@@ -370,13 +377,13 @@ La descarga (\textbf{Fig. \ref{fig:gestion-descarga}}) realiza un proceso análo
 \label{fig:gestion-descarga}
 \end{figure}
 
-Al realizar estas operaciones, puede ocurrir que alguno de los servidores de almacenamiento no hayan contestado a la petición sftp correctamente. Es posible saber si esto ocurrió debido al mensaje de confirmación (\textbf{Fig. \ref{fig:fallos-sftp}}) que el cliente debe enviar. Durante este proceso, el orquestador recibe la ip de cada servidor junto al número de bloques que faltaron por enviar. Dependiendo de la transacción pueden requerirse uno de los siguientes procesos:
+Al realizar estas operaciones, puede ocurrir que alguno de los servidores de almacenamiento no hayan contestado a la petición sftp correctamente. Es posible saber si esto ocurrió debido al mensaje de confirmación (\textbf{Fig. \ref{fig:fallos-sftp}}) que el cliente debe enviar. Durante este proceso, el orquestador recibe un mensaje de éxito que contiene el archivo y la lista de chunks que terminaron con éxito. Sí el mensaje mostrara un error, pueden suceder alguno de los siguientes procesos dependiendo de la transacción:
 
 En caso de una transacción de carga, se hará un \textit{rollback} en los servidores que no completaron su carga y que aún sigan activos, al cliente se le devolverán nuevos bloques libres. En caso de que no hubiera suficientes bloques libres, el rollback se propaga a todos los servidores involucrados y se envía un mensaje de error al cliente.
 
 Por el otro lado, en las transacciones de descarga, se bucarán los bloques faltantes en los servidores réplica para su actualización. Se prevé que el sistema grantice al menos una réplica siempre, de manera que nunca ocurra un error de descarga por falta de datos. Sin embargo, con el objetivo de hacer un sistema más robusto, se implementa un mensaje de error en caso de que los bloques requeridos no estén disponibles.
 
-Otro punto crucial en el diseño es el orquestador poseido (ayudaaa dejó sin luz al CCO3 porque se enojó con nosotros el viernes), el demonio del middleware que se encarga de revisar -- aproximadamente cada segundo -- qué servidores de almacenamiento se registraron como activos en el DNS con ello, actualiza los canales grpc abiertos y la lista de respaldos disponibles.
+Otro punto crucial en el diseño es el demonio del middleware que se encarga de revisar -- aproximadamente cada segundo -- qué servidores de almacenamiento se registraron como activos en el DNS con ello, actualiza los canales grpc abiertos, el número de bloques disponibles y un árbol B que hace parte de la distribución de bloques.
 
 \begin{figure}[htbp]
 \centering
@@ -440,7 +447,7 @@ Otro punto crucial en el diseño es el orquestador poseido (ayudaaa dejó sin lu
 
 \subsection{Arquitectura del servidor}
 
-(\textbf{IDEA:} Hablar de la arquitectura del servidor, requiere comprender la topología de la red que forman con el middleware como se observa en el ejemplo de la \textbf{Fig. \ref{fig:topologia-anillo}}. Cada servidor mantiene un hilo que monitorea a un servidor \textit{previo} y a un servidor \textit{posterior}, esto permite detectar caídas y realizar réplicas oportunamente.)
+Hablar de la arquitectura del servidor, requiere comprender la topología de la red que forman con el middleware como se observa en el ejemplo de la \textbf{Fig. \ref{fig:topologia-anillo}}. Cada servidor mantiene un hilo que se encarga de replicar a un servidor \textit{previo} según una lista circular doblemente enlazada. Esta estructura de datos se modifica conforme se añadan servidores o se eliminen servidores muertos, de manera que, siempre que existan al menos dos servidores, todos tendrán una réplica.
 
 \begin{figure}[htbp]
 \centering
@@ -479,7 +486,7 @@ Otro punto crucial en el diseño es el orquestador poseido (ayudaaa dejó sin lu
 \label{fig:topologia-anillo}
 \end{figure}
 
-Cada servidor cuenta con un \textbf{demonio \textit{watchdog}} que espera la modificación de archivos no temporales en su carpeta sftp. Cada vez que se completa una escritura o una eliminación de un archivo \textit{permanente}, lanza un evento que le permite actualizar su tabla de archivos. A diferencia de la tabla de directorios del middleware, la tabla de archivos asocia cada nombre de archivo con los chunks que almacena el servidor.
+Cada servidor cuenta con un \textbf{demonio \textit{watchdog}} que espera la modificación de archivos no temporales en su carpeta sftp. Cada vez que se completa una escritura o una eliminación de un archivo \textit{permanente}, lanza un evento que le permite actualizar su tabla de archivos y generar las réplicas en otro servidor. A diferencia de la tabla de directorios del middleware, la tabla de archivos asocia cada nombre de archivo con los chunks que almacena el servidor.
 
 \subsection{Arquitectura del DNS}
 
@@ -489,13 +496,7 @@ La petición del middleware solicita la lista de servidores de almacenamiento re
 
 \subsection{Redundancia}
 
-\textit{Insertar imágen de Gru con los minions} Hablando de redundancia, no tenemos redundancia :(
-
-Para asegurar la redundancia, cada cierto tiempo (30 segundos???) los árboles de cambios de los servidores son replicados de manera que siempre existan al menos dos entre los servidores activos. De la gestión de esta replicación y el cumplimiento de la condición se encarga un demonio que se activa cuando un servidor no contesta la petición.
-
-El servidor orquestador monta todo el sistema de archivos como subvolúmenes de su propio árbol, de manera que, si este nodo muere solo necesita reconstruirse la raíz a partir de una tabla de nodos vivos. En cambio, si uno de los nodos suboordinados muere, solo se cambia el direccionamiento en el árbol del nodo orquestador.
-
-De igual manera siempre debe haber al menos tres nodos con la información clave del servidor: i.e. listas de acceso, ubicación de los subvolúmenes junto a sus réplicas y tablas de usuarios.
+Aunada a la replicación, el orquestador y el DNS permiten tener un sistema redundante. El monitor que se encuentra en el middleware, constantemente actualiza la lista enlazada y se asegura de avisar a los servidores réplica si el principal murió, de esta manera, los archivos de respaldo pasan a convertirse en archivos principales y otro servidor pasará a respaldarlos. Esto garantiza que en todo momento existan al menos dos nodos con la información del servidor.
 
 \section{Implementación}
 
@@ -536,7 +537,7 @@ timeout = 5
 
 El servidor necesita una configuración previa para funcionar, esta incluye la creación de un grupo para sftp, usuarios para ese grupo, la creación de la carpeta y configuración de permisos de secure shell. Para ello, se creó el un script de configuración que crea un usuario usr1, habilita y configura el servicio ssh con autenticación exclusiva por llave pública, crea las carpetas necesarias para la subida y restringe los permisos. 
 
-\section{Pruebas}
+\subsection{Configuración del cliente}
 
 \section{Alcance y limitaciones} 
 

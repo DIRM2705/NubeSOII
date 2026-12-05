@@ -45,11 +45,65 @@
 
 \section{Introducción}
 
+Este proyecto presenta el diseño y la implementación de una nube de almacenamiento distribuido. Los archivos se dividen en bloques de tamaño fijo, se reparten entre varios servidores y pueden cargarse, descargarse y eliminarse desde un cliente como si estuvieran en un solo lugar. Más allá de construir una herramienta funcional, el trabajo busca poner en práctica conceptos centrales de los sistemas operativos y los sistemas distribuidos: la comunicación entre procesos en distintas máquinas, la concurrencia, el control de acceso a recursos compartidos, la consistencia de los datos y la tolerancia a fallas.
+
+La propuesta busca aprovechar los recursos de almacenamiento de varios equipos, de manera que puedan trabajar coordinadamente y ofrecer al usuario un servicio común, sin depender de una única computadora para almacenar toda la información. Para lograrlo, se plantea una arquitectura integrada por cuatro componentes principales: un cliente, un middleware orquestador, un servicio DNS y los servidores de almacenamiento. Cada uno cumple una función dentro del sistema y participa en la comunicación y coordinación necesarias para realizar las operaciones sobre los archivos. La integración de estos elementos permite establecer una estructura organizada para administrar los recursos y facilitar la interacción entre los diferentes equipos.
+
+En este reporte se presenta el análisis, diseño e implementación del proyecto describiendo los componentes que conforman su arquitectura, las decisiones tomadas durante su desarrollo y los mecanismos considerados para gestionar el almacenamiento de archivos.
+
 \section{Análisis de requerimientos}
 
 \subsection{Requerimientos funcionales}
 
+\begin{xltabular}{\textwidth}{|c|l|X|}
+\caption{Requerimientos funcionales del sistema.}
+\label{tab:requerimientos-funcionales} \\
+\hline
+\rowcolor{gray!20}
+\textbf{ID} & \textbf{Requerimiento} & \textbf{Descripción} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{gray!20}
+\textbf{ID} & \textbf{Requerimiento} & \textbf{Descripción} \\
+\hline
+\endhead
+RF1 & Autenticación & El cliente se autentica enviando su usuario y su clave pública al servicio de autenticación del middleware. \\ \hline
+RF2 & Carga de archivos & El sistema permite subir un archivo nuevo, dividido en bloques que se reparten en uno o más servidores, transfiriéndolo directamente por sftp. \\ \hline
+RF3 & Modificación de archivos & El sistema permite actualizar un archivo existente aunque cambie su tamaño, sin sobrescribir los datos originales hasta confirmar la operación. \\ \hline
+RF4 & Descarga de archivos & El sistema entrega al cliente los servidores y los \textit{chunks} que contienen un archivo para descargarlo en paralelo por sftp. \\ \hline
+RF5 & Eliminación de archivos & El sistema permite eliminar un archivo, liberando sus bloques y sus réplicas. \\ \hline
+RF6 & Confirmación de transacciones & Cada carga se confirma o se revierte (\textit{commit} o \textit{rollback}), y cada descarga se confirma para liberar el archivo. \\ \hline
+RF7 & Registro de servicios & Los servidores de almacenamiento y el middleware activo se registran en el DNS, que mantiene sus direcciones y su estado. \\ \hline
+RF8 & Incorporación de servidores & El sistema detecta nuevos servidores de almacenamiento sin detenerse y los integra a la asignación de bloques y a la replicación. \\ \hline
+RF9 & Replicación & Cada servidor replica sus bloques en su servidor previo de la lista circular. \\ \hline
+RF10 & Recuperación ante caídas & Si un servidor deja de estar activo, su réplica asume sus archivos como principales y el middleware actualiza la tabla de directorios. \\ \hline
+\end{xltabular}
+
 \subsection{Requerimientos no funcionales}
+
+\begin{xltabular}{\textwidth}{|c|l|X|}
+\caption{Requerimientos no funcionales del sistema.}
+\label{tab:requerimientos-no-funcionales} \\
+\hline
+\rowcolor{gray!20}
+\textbf{ID} & \textbf{Atributo} & \textbf{Descripción} \\
+\hline
+\endfirsthead
+\hline
+\rowcolor{gray!20}
+\textbf{ID} & \textbf{Atributo} & \textbf{Descripción} \\
+\hline
+\endhead
+RNF1 & Consistencia & Los datos originales no se sobrescriben antes del \textit{commit}; un fallo en la transferencia no corrompe la versión anterior del archivo. \\ \hline
+RNF2 & Concurrencia & El acceso simultáneo a un archivo se controla con los bits \textit{dirty} y de descarga: una carga excluye cualquier otro acceso y las descargas pueden coexistir. \\ \hline
+RNF3 & Tolerancia a fallos & Los bloques de cada servidor cuentan con una réplica que permite recuperar los archivos si el servidor deja de estar activo. \\ \hline
+RNF4 & Balanceo de carga & Los bloques se asignan con el algoritmo \textit{worst fit}, usando primero el servidor con más espacio libre. \\ \hline
+RNF5 & Escalabilidad & Se pueden agregar servidores de almacenamiento en caliente; el middleware los detecta mediante el DNS aproximadamente cada segundo. \\ \hline
+RNF6 & Rendimiento & La transferencia de archivos es directa entre cliente y servidores, en paralelo mediante un \textit{pool} de hilos configurable. \\ \hline
+RNF7 & Seguridad & La transferencia usa sftp con autenticación exclusiva por llave pública en cada servidor. \\ \hline
+RNF8 & Configurabilidad & Los parámetros de cada módulo se definen en archivos de configuración (\texttt{server.config}, \texttt{middleware.config}, \texttt{client.config}) y variables de entorno. \\ \hline
+\end{xltabular}
 
 \section{Diseño}
 
@@ -69,7 +123,7 @@ El cliente se autentica mandando una clave pública al middleware para un interc
 Para robustecer el sistema, los clientes nunca sobreescriben los datos que se encuentran en el servidor. Siempre se escriben los cambios de los archivos en bloques libres del servidor como archivos temporales. 
 Hay dos operaciones más que ocurren de cliente a middleware: la confirmación y la eliminación. En la primera, el cliente confirma que recibió o envió los bloques del archivo y los servidores que contestaron la petición sftp correctamente. En caso de que algún bloque no completara su transacción, el middleware puede asignar nuevas direcciones para cumplir la transacción. En la operación para eliminar, el cliente envía la solicitud de un archivo y el middleware gestiona la eliminación de los bloques y replicas directamente con los servidores. En este caso, no existe comunicación sftp entre clientes y servidores de archivos.
  
-El middleware se comunica de más maneras con los servidores de almacenamiento, después de la confirmación de una transacción de carga, se envía una solicitud a los servidores que les informa que pueden sobreescribir los archivos originales. Además, cada servidor retorna su nuevo número de bloques libres para contrastar con la información que mantiene de manera interna el middleware.
+El middleware se comunica de más maneras con los servidores de almacenamiento, después de la confirmación de una transacción de carga, se envía una solicitud a los servidores que les informa que pueden sobreescribir los archivos originales. Tras un \textit{rollback}, cada servidor retorna sus bloques libres reales y el middleware corrige con ellos su árbol de capacidad; tras un \textit{commit} solo se usa el número de bloques escritos.
 
 Una vez iniciada una transacción, se le da al cliente un tiempo máximo calculado como 
 
@@ -131,6 +185,11 @@ De manera interna, cada módulo tiene una arquitectura distinta que se describir
 % Cliente -> Servidores (sftp, por debajo del resto)
 \draw[flecha] (cliC.south) -- ++(0,-5.2) -| node[etq, pos=0.25, below] {sftp} (srvC.south);
 
+% Replicación entre servidores: stream gRPC hacia el servidor previo (server.py: replicate)
+\draw[thick] (srvC.east) -- ++(1.1,0) |- (7.6,1.0);
+\draw[flecha] (7.6,1.0) -- (7.6,0.66);
+\node[etq, above] at (8.65,1.0) {gRPC (réplica)};
+
 % Replicación de la tabla de archivos (middleware activo -> pasivos)
 \draw[flecha, dashed] (mid) -- node[etq, right=2pt] {copia de tabla de archivos} (pas);
 
@@ -170,16 +229,19 @@ Para la carga y descarga se creó un \textit{pool} de hilos con número de traba
 \node[titulo] (tc) at (0,0) {Carga de archivo};
 \node[term, below=of tc]  (c1) {Selección de archivo};
 \node[proc, below=of c1]  (c2) {Solicitud de carga al middleware};
-\node[proc, below=of c2]  (c3) {El middleware asigna bloques de uno o más servidores};
-\node[proc, below=of c3]  (c4) {Carga por sftp en paralelo};
-\node[dec,  below=of c4]  (cd1) {¿Se subieron todos los archivos?};
-\node[proc, below=1.2cm of cd1] (c5) {Actualizar bloques ocupados en el middleware};
-\node[proc, below=of c5]  (c5b) {Persistir archivos temporales};
-\node[term, below=of c5b] (c6) {Fin};
-\node[dec,  right=1.2cm of cd1] (cd2) {¿Hay espacio en otro servidor activo?};
-\node[proc] (cs) at (cd2 |- c4) {Enviar bloques libres desde otro servidor activo};
-\node[proc, below=1.2cm of cd2] (c7) {Rollback};
-\node[term, below=of c7]  (c8) {Fin};
+\node[proc, below=of c2]  (c3) {El middleware reserva bloques en uno o más servidores (o responde \texttt{IN\_USE} / sin espacio)};
+\node[proc, below=of c3]  (c4) {Carga por sftp en paralelo como archivos temporales};
+\node[dec,  below=of c4]  (cd1) {¿Se subieron todos los bloques?};
+% Éxito (hacia abajo)
+\node[proc, below=1.2cm of cd1] (c5) {Confirmar éxito al middleware};
+\node[proc, below=of c5]  (c5b) {Los servidores convierten los temporales en archivos definitivos (\textit{commit})};
+\node[proc, below=of c5b] (c5c) {El middleware actualiza la tabla de directorios y libera el bit \textit{dirty}};
+\node[term, below=of c5c] (c6) {Fin};
+% Fallo (hacia la derecha)
+\node[proc, right=1.4cm of cd1] (c7) {Confirmar fallo al middleware};
+\node[proc, below=of c7]  (c8) {Los servidores eliminan los temporales (\textit{rollback}) y reportan sus bloques libres};
+\node[proc, below=of c8]  (c9) {El middleware actualiza la capacidad libre y libera el bit \textit{dirty}};
+\node[term, below=of c9]  (c10) {Fin\\(error al usuario)};
 
 \draw[flecha] (c1) -- (c2);
 \draw[flecha] (c2) -- (c3);
@@ -187,26 +249,28 @@ Para la carga y descarga se creó un \textit{pool} de hilos con número de traba
 \draw[flecha] (c4) -- (cd1);
 \draw[flecha] (cd1.south) -- node[lab, pos=0.4] {Sí} (c5.north);
 \draw[flecha] (c5) -- (c5b);
-\draw[flecha] (c5b) -- (c6);
-\draw[flecha] (cd1.east) -- node[lab, pos=0.5] {No} (cd2.west);
-\draw[flecha] (cd2.north) -- node[lab, pos=0.5] {Sí} (cs.south);
-\draw[flecha] (cs.west) -- (c4.east);
-\draw[flecha] (cd2.south) -- node[lab, pos=0.4] {No} (c7.north);
+\draw[flecha] (c5b) -- (c5c);
+\draw[flecha] (c5c) -- (c6);
+\draw[flecha] (cd1.east) -- node[lab, pos=0.5] {No} (c7.west);
 \draw[flecha] (c7) -- (c8);
+\draw[flecha] (c8) -- (c9);
+\draw[flecha] (c9) -- (c10);
 
 %% ===================== DESCARGA =====================
-\node[titulo] (td) at (11.5,0) {Descarga de archivo};
+\node[titulo] (td) at (13,0) {Descarga de archivo};
 \node[term, below=of td]  (d1) {Selección de archivo};
-\node[proc, below=of d1]  (d2) {Solicitud de descarga al middleware};
+\node[proc, below=of d1]  (d2) {Solicitud de descarga (el middleware responde con servidores y \textit{chunks}, o con \texttt{ABSENT\_FILE} / \texttt{IN\_USE})};
 \node[proc, below=of d2]  (d3) {Descarga por sftp en paralelo};
-\node[dec,  below=of d3]  (dd) {¿Se descargaron todos los archivos?};
+\node[proc, below=of d3]  (d3b) {Confirmar fin de descarga: el middleware decrementa el contador de descargas};
+\node[dec,  below=of d3b] (dd) {¿Se descargaron todos los bloques?};
 \node[term, right=1cm of dd] (d4) {Fin};
-\node[proc, below=1.2cm of dd] (d5) {Enviar bloques faltantes desde un servidor réplica};
+\node[proc, below=1.2cm of dd] (d5) {Notificar el error al usuario};
 \node[term, below=of d5]  (d6) {Fin};
 
 \draw[flecha] (d1) -- (d2);
 \draw[flecha] (d2) -- (d3);
-\draw[flecha] (d3) -- (dd);
+\draw[flecha] (d3) -- (d3b);
+\draw[flecha] (d3b) -- (dd);
 \draw[flecha] (dd.east) -- node[lab, pos=0.5] {Sí} (d4.west);
 \draw[flecha] (dd.south) -- node[lab, pos=0.4] {No} (d5.north);
 \draw[flecha] (d5) -- (d6);
@@ -215,12 +279,14 @@ Para la carga y descarga se creó un \textit{pool} de hilos con número de traba
 \node[titulo, below=1.4cm of d6] (te) {Eliminación de archivo};
 \node[term, below=of te]  (e1) {Selección de archivo};
 \node[proc, below=of e1]  (e2) {Solicitud de eliminación al middleware};
-\node[proc, below=of e2]  (e3) {El middleware propaga la solicitud a los servidores de almacenamiento};
-\node[term, below=of e3]  (e4) {Fin};
+\node[proc, below=of e2]  (e3) {El middleware solicita la eliminación a los servidores; cada uno borra sus bloques y propaga el borrado a su réplica};
+\node[proc, below=of e3]  (e3b) {El middleware actualiza la capacidad libre y elimina la entrada de la tabla};
+\node[term, below=of e3b] (e4) {Fin};
 
 \draw[flecha] (e1) -- (e2);
 \draw[flecha] (e2) -- (e3);
-\draw[flecha] (e3) -- (e4);
+\draw[flecha] (e3) -- (e3b);
+\draw[flecha] (e3b) -- (e4);
 
 \end{tikzpicture}
 }
@@ -230,9 +296,11 @@ Para la carga y descarga se creó un \textit{pool} de hilos con número de traba
 
 \subsection{Arquitectura del orquestador}
 
-La función principal del orquestador es mantener una tabla de directorios para facilitar la gestión de archivos en el sistema. La tabla de directorios se representa como una tabla hash como se muestra en el ejemplo de la \textbf{Fig. \ref{fig:tabla-hash}}, los nombres de los archivos funcionan como claves que asocian el número total de bloques, dos bits de control, el número de descargas activas y un arreglo con las direcciones ip de los servidores que contienen sus bloques.
+La función principal del orquestador es mantener una tabla de directorios para facilitar la gestión de archivos en el sistema. La tabla de directorios se representa como una tabla hash como se muestra en el ejemplo de la \textbf{Fig. \ref{fig:tabla-hash}}, los nombres de los archivos funcionan como claves que asocian el número total de bloques, dos bits de control, el número de descargas activas y un \textit{set} con las direcciones ip de los servidores que almacenan algún \textit{chunk} del archivo.
 
 Es importante detallar los bits de control, el menos significativo es el bit \textit{dirty/clean}, este se activa cuando algún cliente está modificando el archivo para evitar inconsistencias. El segundo bit, es el bit de descarga. Este se activa si hay al menos un cliente descargando el archivo para evitar que otros lo sobreescriban.
+
+El acceso concurrente a un archivo se controla con estos bits bajo un candado global de la tabla. Una carga solo se acepta si el archivo no está en modificación ni tiene descargas activas; al aceptarla, el middleware enciende el bit \textit{dirty} —incluso si el archivo es nuevo, lo que impide que dos clientes lo creen a la vez— y lo mantiene hasta recibir la confirmación. Una descarga solo se rechaza si el bit \textit{dirty} está encendido, por lo que pueden coexistir varias; el contador se incrementa al iniciar y se decrementa al confirmar, y el bit de descarga se apaga al llegar a cero. Un segundo candado serializa las asignaciones para que dos cargas no reserven la misma capacidad.
 
 \begin{figure}[htbp]
 \centering
@@ -243,50 +311,55 @@ Es importante detallar los bits de control, el menos significativo es el bit \te
     key/.style={cell, fill=blue!15,   minimum width=3.4cm},
     blk/.style={cell, fill=yellow!25, minimum width=2.8cm},
     drt/.style={cell, fill=orange!20, minimum width=2.0cm},
-    ip/.style={cell,  fill=green!20,  minimum width=2.4cm},
+    cnt/.style={cell, fill=red!15,    minimum width=2.4cm},
+    ip/.style={cell,  fill=green!20,  minimum width=3.0cm, font=\footnotesize},
     flecha/.style={-{Stealth[length=2.5mm]}, thick},
-    enc/.style={font=\small\bfseries, align=center}
+    enc/.style={font=\footnotesize\bfseries, align=center}
 ]
 
-% Fila de la tabla: {y}{filename}{total_blocks_file}{dirty_bit}{lista de ips}
-\newcommand{\fila}[5]{%
+% Fila de la tabla: {y}{filename}{total_blocks_file}{ctrl_bit}{download_counter}{conjunto de ip:puerto}
+\newcommand{\fila}[6]{%
     \node[key] at (0,#1)   {\texttt{#2}};
     \node[blk] at (4.2,#1) {#3};
     \node[drt] at (6.6,#1) {#4};
+    \node[cnt] at (8.8,#1) {#5};
     \draw[flecha] (1.7,#1) -- (2.8,#1);
-    \draw[flecha] (7.6,#1) -- (8.4,#1);
-    \foreach \ipaddr [count=\idx from 0] in {#5} {
-        \node[ip] at ({9.6+\idx*2.4},#1) {\texttt{\ipaddr}};
+    \draw[flecha] (10.0,#1) -- (10.7,#1);
+    \foreach \ipaddr [count=\idx from 0] in {#6} {
+        \node[ip] at ({12.2+\idx*3.0},#1) {\texttt{\ipaddr}};
     }
 }
 
 % Encabezados
 \node[enc] at (0,1.2)    {Llave\\\texttt{filename}};
-\node[enc] at (4.2,1.2)  {\texttt{total\_blocks\_file}};
-\node[enc] at (6.6,1.2)  {\texttt{ctrl\_bit}};
-\node[enc] at (12.0,1.2) {\texttt{ip\_srvs}\\(lista de servidores)};
+\node[enc] at (4.2,1.2)  {\texttt{total\_}\\\texttt{blocks\_file}};
+\node[enc] at (6.6,1.2)  {\texttt{ctrl\_bit}\\(descarga, \textit{dirty})};
+\node[enc] at (8.8,1.2)  {\texttt{download\_}\\\texttt{counter}};
+\node[enc] at (15.2,1.2) {\texttt{ip\_srvs}\\(conjunto de servidores \texttt{ip:puerto})};
 
 % Filas
-\fila{0}{archivo1.txt}{12}{01}{10.0.0.1,10.0.0.2,10.0.0.3}
-\fila{-1.6}{foto.png}{4}{10}{10.0.0.2,10.0.0.4}
-\fila{-3.2}{datos.csv}{27}{10}{10.0.0.1,10.0.0.3,10.0.0.5}
+\fila{0}{archivo1.txt}{12}{01}{0}{10.0.0.1:50051,10.0.0.2:50051,10.0.0.3:50051}
+\fila{-1.6}{foto.png}{4}{10}{2}{10.0.0.2:50051,10.0.0.4:50051}
+\fila{-3.2}{datos.csv}{27}{10}{1}{10.0.0.1:50051,10.0.0.3:50051,10.0.0.5:50051}
+\fila{-4.8}{informe.pdf}{9}{00}{0}{10.0.0.4:50051,10.0.0.5:50051}
 
 \end{tikzpicture}%
 }
-\caption{Representación de la tabla de directorios.}
+\caption{Representación de la tabla de directorios del middleware (\texttt{File\_table}). En \texttt{ctrl\_bit}, el bit menos significativo indica que el archivo está siendo modificado (\textit{dirty}) y el siguiente que tiene descargas activas; \texttt{download\_counter} es el número de descargas en curso.}
 \label{fig:tabla-hash}
 \end{figure}
 
 El manejo de archivos distribuidos requiere que a cada servidor incluyendo las réplicas, se les asignen \textbf{chunks} de datos, cada chunk representa un rango de índices de bloques contiguos. De esta manera, un servidor siempre contendrá segmentos adyacentes de datos lo que facilita la gestión tanto en la carga como en la descarga.
 
-Al subir un archivo (\textbf{Fig. \ref{fig:gestion-carga}}), se revisa si ya había sido modificado o será creado. La creación se realiza tomando los $n$ bloques necesarios para escribir el archivo usando el algoritmo \textbf{\textit{worst fit}}. Es decir, se busca el servidor con más bloques libres para colocar ahí el archivo.
+El middleware mantiene un árbol B que asocia cada cantidad de bloques libres con el conjunto de servidores que la tienen. Para asignar $n$ bloques verifica primero que exista suficiente espacio; después busca el servidor activo con más bloques libres para asignarle un \textit{chunk} para posteriormente reinsertar el resto de su capacidad. Cada servidor recibe máximo un \textit{chunk} por asignación y la capacidad queda reservada desde ese momento. Si no se completa la asignación, se restauran las capacidades originales y se responde \texttt{OUT\_STORAGE}.
+
+Al subir un archivo (\textbf{Fig. \ref{fig:gestion-carga}}), el middleware calcula los bloques necesarios y revisa los bits de control: si el bit \textit{dirty} o el de descarga están encendidos responde \texttt{IN\_USE}; si no, enciende el bit \textit{dirty}. Si el archivo no existe, asigna los $n$ bloques con \textit{worst fit}. Si existe, pide a los servidores los \textit{chunks} que tienen asignados y compara el tamaño: si el archivo se reduce, recorta los rangos y devuelve al árbol los bloques sobrantes (los servidores los eliminan al confirmar); si crece, asigna con \textit{worst fit} solo los bloques adicionales, que continúan la numeración existente. Si no hay espacio responde \texttt{OUT\_STORAGE} y libera el bit \textit{dirty}.
+
+La descarga (\textbf{Fig. \ref{fig:gestion-descarga}}) verifica que el archivo exista (si no, \texttt{ABSENT\_FILE}) y que el bit \textit{dirty} esté apagado (si no, \texttt{IN\_USE}). Después enciende el bit de descarga, incrementa el contador, consulta a los servidores los \textit{chunks} y responde con sus direcciones.
 
 En caso de que el archivo que se sube sea una modificacón, es necesario verificar si el bit \textit{dirty} está encendido, en cuyo caso se devuelve un código de error \textbf{IN\_USE} que le avisa al cliente que su carga no puede ser procesada pues el archivo está siendo sobreescrito por alguien más. Posteriormente, se pide a los servidores que retornen los \textit{chunks} que tienen asignados y se reserva un número de bloques si el tamaño del archivo cambió. En este último caso, también se aplica el algoritmo \textit{worst fit} para obtener nuevos bloques.
 
 Una vez que se le entregan al cliente los bloques, se programa una tarea en $t = num\_bloques \times BLOCK$\_$TIMEOUT$ segundos, dónde $BLOCK$\_$TIMEOUT$ es un parámetro configurable desde middleware.config. Esta tarea se cancela cuando el cliente manda la solicitud de \textit{commit} en el flujo ideal. En caso de que esta tarea logre ejecutarse, significa que el cliente no subió el archivo correctamente. Entonces, se produce un \textit{rollback}.
-
-La descarga (\textbf{Fig. \ref{fig:gestion-descarga}}) realiza un proceso análogo a la carga. Verificando primero que el archivo exista y esté en estado \textit{clean}, para ubicar los servidores que contienen los bloques del archivo. El middleware responde al cliente con las direcciones de los servidores y los \textit{chunks} que contienen.
-
 \tikzset{
     term/.style={rectangle, rounded corners=0.3cm, draw=black, thick,
                  fill=gray!15, minimum height=0.8cm, minimum width=2.2cm,
@@ -303,48 +376,57 @@ La descarga (\textbf{Fig. \ref{fig:gestion-descarga}}) realiza un proceso análo
 % Si la figura queda muy grande, envuélvela en \resizebox{\textwidth}{!}{...} o usa \scalebox{0.85}{...}
 \begin{figure}[htbp]
 \centering
+\resizebox{\textwidth}{!}{%
 \begin{tikzpicture}[font=\footnotesize, node distance=0.6cm and 1.2cm]
 
-% --- Solicitud y verificación de existencia ---
+% --- Verificación de uso y bloqueo del archivo ---
 \node[term]                     (u1)  {Solicitud de carga};
 \node[proc, below=of u1]        (u2)  {Calcular bloques necesarios};
-\node[dec,  below=of u2]        (u6)  {¿El archivo ya existe?};
-
-% --- Modificación de un archivo existente (columna derecha) ---
-\node[dec,  right=of u6]        (u3)  {¿Bit \textit{dirty}\\encendido?};
+\node[dec,  below=of u2]        (u3)  {¿Bit \textit{dirty} o de descarga encendido?};
 \node[proc, right=of u3]        (u4)  {Responder \texttt{IN\_USE}};
 \node[term, below=of u4]        (u4f) {Fin};
-\node[proc, below=0.9cm of u3]  (u5)  {Encender bit \textit{dirty}};
-\node[dec,  below=0.9cm of u5]  (u7)  {¿Requiere bloques extra?};
-\node[dec,  below=0.9cm of u7]  (u8)  {¿Necesita menos bloques que los actuales?};
-\node[proc, below=0.9cm of u8]  (u9)  {Actualizar bloques en el middleware};
+\node[proc, below=0.9cm of u3]  (u5)  {Encender bit \textit{dirty} (crea la entrada si el archivo es nuevo)};
+\node[dec,  below=0.9cm of u5]  (u6)  {¿El archivo ya existe?};
 
-% --- Creación / bloques extra y respuesta (columna izquierda) ---
-\node[proc] (u11) at (u6 |- u7) {Asignar bloques con \textit{worst fit}\\(servidor con más bloques libres)};
-\node[proc] (u12) at (u6 |- u9) {Responder al cliente con los servidores y \textit{chunks} asignados};
-\node[term, below=of u12]       (u13) {Fin};
+% --- Archivo existente (columna derecha) ---
+\node[proc, right=of u6]        (u7)  {Pedir a los servidores los \textit{chunks} que tienen asignados};
+\node[dec,  below=0.9cm of u7]  (u8)  {¿Necesita menos bloques que los actuales?};
+\node[proc, right=of u8]        (u9)  {Recortar los \textit{chunks} y liberar los bloques sobrantes};
+\node[proc, below=0.9cm of u8]  (u10) {Asignar con \textit{worst fit} solo los bloques adicionales};
+
+% --- Archivo nuevo (columna principal) ---
+\node[proc, below=0.9cm of u6]  (u11) {Asignar todos los bloques con \textit{worst fit}\\(servidor con más bloques libres)};
+\node[dec,  below=1.9cm of u11] (u13) {¿Hubo espacio suficiente?};
+\node[proc, left=of u13]        (u14) {Responder \texttt{OUT\_STORAGE} y liberar el bit \textit{dirty}};
+\node[term, below=of u14]       (u14f){Fin};
+\node[proc, below=0.9cm of u13] (u12) {Responder al cliente con los servidores y \textit{chunks} asignados};
+\node[term, below=of u12]       (u15) {Fin};
 
 % --- Flechas ---
 \draw[flecha] (u1) -- (u2);
-\draw[flecha] (u2) -- (u6);
-\draw[flecha] (u6.east) -- node[lab, above] {Sí} (u3.west);
-\draw[flecha] (u6.south) -- node[lab, pos=0.15] {No} (u11.north);
-
+\draw[flecha] (u2) -- (u3);
 \draw[flecha] (u3.east) -- node[lab, above] {Sí} (u4.west);
 \draw[flecha] (u4) -- (u4f);
 \draw[flecha] (u3.south) -- node[lab, pos=0.4] {No} (u5.north);
-\draw[flecha] (u5) -- (u7);
+\draw[flecha] (u5) -- (u6);
 
-\draw[flecha] (u7.west) -- node[lab, above] {Sí} (u11.east);
-\draw[flecha] (u7.south) -- node[lab, pos=0.4] {No} (u8.north);
-\draw[flecha] (u8.south) -- node[lab, pos=0.4] {Sí} (u9.north);
-\draw[flecha] (u8.west) -| node[lab, pos=0.25, above] {No} (u12.north);
-\draw[flecha] (u9.west) -- (u12.east);
+\draw[flecha] (u6.east) -- node[lab, above] {Sí} (u7.west);
+\draw[flecha] (u6.south) -- node[lab, pos=0.15] {No} (u11.north);
 
-\draw[flecha] (u11) -- (u12);
-\draw[flecha] (u12) -- (u13);
+\draw[flecha] (u7) -- (u8);
+\draw[flecha] (u8.east) -- node[lab, above] {Sí} (u9.west);
+\draw[flecha] (u8.south) -- node[lab, pos=0.4] {No} (u10.north);
+\draw[flecha] (u10.south) |- (u13.east);
+\draw[flecha] (u9.south) |- (u12.east);
 
-\end{tikzpicture}
+\draw[flecha] (u11) -- (u13);
+\draw[flecha] (u13.west) -- node[lab, above] {No} (u14.east);
+\draw[flecha] (u14) -- (u14f);
+\draw[flecha] (u13.south) -- node[lab, pos=0.4] {Sí} (u12.north);
+\draw[flecha] (u12) -- (u15);
+
+\end{tikzpicture}%
+}
 \caption{Gestión de la carga de un archivo en el middleware.}
 \label{fig:gestion-carga}
 \end{figure}
@@ -356,11 +438,12 @@ La descarga (\textbf{Fig. \ref{fig:gestion-descarga}}) realiza un proceso análo
 
 \node[term]                       (d1)    {Solicitud de descarga};
 \node[dec,  below=of d1]          (d2)    {¿El archivo existe?};
-\node[dec,  below=0.9cm of d2]    (d3)    {¿Está en estado \textit{clean}?};
-\node[proc, right=1.5cm of d3]    (derr)  {Responder error al cliente};
+\node[dec,  below=0.9cm of d2]    (d3)    {¿Bit \textit{dirty} apagado?};
+\node[proc, right=1.5cm of d3]    (derr)  {Responder error al cliente (\texttt{ABSENT\_FILE} o \texttt{IN\_USE})};
 \node[term, below=of derr]        (derrf) {Fin};
-\node[proc, below=0.9cm of d3]    (d4)    {Ubicar los servidores que contienen los bloques del archivo};
-\node[proc, below=of d4]          (d5)    {Responder al cliente con las direcciones de los servidores y los \textit{chunks} que contienen};
+\node[proc, below=0.9cm of d3]    (d4)    {Encender el bit de descarga e incrementar el contador de descargas};
+\node[proc, below=of d4]          (d4b)   {Consultar a los servidores los \textit{chunks} del archivo};
+\node[proc, below=of d4b]         (d5)    {Responder al cliente (\texttt{READY\_TO\_DOWNLOAD}) con las direcciones de los servidores y los \textit{chunks}};
 \node[term, below=of d5]          (d6)    {Fin};
 
 \draw[flecha] (d1) -- (d2);
@@ -368,7 +451,8 @@ La descarga (\textbf{Fig. \ref{fig:gestion-descarga}}) realiza un proceso análo
 \draw[flecha] (d2.east) -| node[lab, pos=0.25, above] {No} (derr.north);
 \draw[flecha] (d3.east) -- node[lab, above] {No} (derr.west);
 \draw[flecha] (d3.south) -- node[lab, pos=0.4] {Sí} (d4.north);
-\draw[flecha] (d4) -- (d5);
+\draw[flecha] (d4) -- (d4b);
+\draw[flecha] (d4b) -- (d5);
 \draw[flecha] (d5) -- (d6);
 \draw[flecha] (derr) -- (derrf);
 
@@ -377,71 +461,77 @@ La descarga (\textbf{Fig. \ref{fig:gestion-descarga}}) realiza un proceso análo
 \label{fig:gestion-descarga}
 \end{figure}
 
-Al realizar estas operaciones, puede ocurrir que alguno de los servidores de almacenamiento no hayan contestado a la petición sftp correctamente. Es posible saber si esto ocurrió debido al mensaje de confirmación (\textbf{Fig. \ref{fig:fallos-sftp}}) que el cliente debe enviar. Durante este proceso, el orquestador recibe un mensaje de éxito que contiene el archivo y la lista de chunks que terminaron con éxito. Sí el mensaje mostrara un error, pueden suceder alguno de los siguientes procesos dependiendo de la transacción:
+Al realizar estas operaciones, puede ocurrir que alguno de los servidores de almacenamiento no hayan contestado a la petición sftp correctamente. Es posible saber si esto ocurrió debido al mensaje de confirmación (\textbf{Fig. \ref{fig:fallos-sftp}}) que el cliente debe enviar. Durante este proceso, el orquestador recibe un mensaje de éxito que contiene el archivo y la lista de chunks que terminaron con éxito. Si el mensaje mostrara un error, pueden suceder alguno de los siguientes procesos dependiendo de la transacción:
 
-En caso de una transacción de carga, se hará un \textit{rollback} en los servidores que no completaron su carga y que aún sigan activos, al cliente se le devolverán nuevos bloques libres. En caso de que no hubiera suficientes bloques libres, el rollback se propaga a todos los servidores involucrados y se envía un mensaje de error al cliente.
+En caso de una transacción de carga, se hará un \textit{rollback} en los servidores que no completaron su carga y que aún sigan activos, el cliente deberá reiniciar la carga para garantizar integridad.
 
 Por el otro lado, en las transacciones de descarga, se bucarán los bloques faltantes en los servidores réplica para su actualización. Se prevé que el sistema grantice al menos una réplica siempre, de manera que nunca ocurra un error de descarga por falta de datos. Sin embargo, con el objetivo de hacer un sistema más robusto, se implementa un mensaje de error en caso de que los bloques requeridos no estén disponibles.
+
+Finalmente, en la eliminación, el middleware solicita el borrado a los servidores que contienen el archivo y cada servidor propaga el borrado a su réplica.
+
 
 Otro punto crucial en el diseño es el demonio del middleware que se encarga de revisar -- aproximadamente cada segundo -- qué servidores de almacenamiento se registraron como activos en el DNS con ello, actualiza los canales grpc abiertos, el número de bloques disponibles y un árbol B que hace parte de la distribución de bloques.
 
 \begin{figure}[htbp]
 \centering
-% Si la figura queda muy grande, ajusta el factor de \scalebox
-\scalebox{0.85}{%
+\resizebox{\textwidth}{!}{%
 \begin{tikzpicture}[font=\footnotesize, node distance=0.6cm and 1.2cm]
 
-% --- Verificación común a ambas transacciones ---
-\node[term]                      (t1) {Transferencias sftp terminadas};
-\node[proc, below=of t1]         (t2) {Mensaje de confirmación desde el cliente};
-\node[dec,  below=of t2]         (f2) {¿Algún servidor dejó bloques sin enviar?};
-\node[term, right=of f2]         (ok) {Fin\\(transacción exitosa)};
-\node[dec,  below=0.9cm of f2]   (ty) {¿Tipo de transacción?};
+\node[term]                      (t1) {Mensaje de confirmación del cliente};
+\node[dec,  below=0.9cm of t1]   (ty) {¿Tipo de transacción?};
 
-% --- Rama de carga (izquierda) ---
-\node[proc, below=1.4cm of ty, xshift=-5.5cm] (c1) {\textit{Rollback} en los servidores que no completaron su carga y siguen activos};
-\node[dec,  below=0.9cm of c1]   (c2) {¿Hay suficientes bloques libres?};
-\node[proc, below=0.9cm of c2]   (c3) {Devolver al cliente nuevos bloques libres};
-\node[term, below=of c3]         (cf) {Fin};
-\node[proc] (c4) at (ty |- c2)   {Propagar el \textit{rollback} a todos los servidores involucrados};
+% --- Carga ---
+\node[dec] (cs) at ($(ty)+(-7.2,-3.4)$) {¿La carga fue exitosa?};
 
-% --- Rama de descarga (derecha) ---
-\node[proc, below=1.4cm of ty, xshift=5.5cm] (d1) {Buscar los bloques faltantes en los servidores réplica};
-\node[dec,  below=0.9cm of d1]   (d2) {¿Los bloques están disponibles en alguna réplica?};
-\node[proc, below=0.9cm of d2]   (d3) {Actualizar los bloques faltantes desde la réplica};
-\node[term, below=of d3]         (df) {Fin};
+% Éxito
+\node[proc] (a1) at ($(cs)+(-3.3,-2.9)$) {Solicitar \texttt{commit\_file} a los servidores indicados por el cliente};
+\node[proc, below=0.9cm of a1] (a2) {Los servidores renombran los temporales, eliminan los bloques sobrantes y actualizan su tabla de archivos};
+\node[proc, below=0.9cm of a2] (a3) {El middleware actualiza total de bloques y servidores, y libera el bit \textit{dirty}};
+\node[term, below=of a3]       (af) {Fin};
 
-% --- Error común ---
-\node[proc, below=1.0cm of c4]   (err) {Enviar mensaje de error al cliente};
-\node[term, below=of err]        (ef)  {Fin};
+% Fallo
+\node[proc] (b1) at ($(cs)+(3.3,-2.9)$) {Solicitar \texttt{rollback\_file} a los servidores indicados por el cliente};
+\node[proc, below=0.9cm of b1] (b2) {Los servidores eliminan los temporales y reportan sus bloques libres reales};
+\node[proc, below=0.9cm of b2] (b3) {El middleware actualiza la capacidad libre de cada servidor};
+\node[dec,  below=0.9cm of b3] (b4) {¿El archivo tenía bloques previos?};
+\node[proc] (b5) at ($(b4)+(-2.5,-2.4)$) {Liberar el bit \textit{dirty}};
+\node[proc] (b6) at ($(b4)+(2.5,-2.4)$)  {Eliminar la entrada de la tabla de directorios};
+\node[term] (bf) at ($(b4)+(0,-5.0)$) {Fin\\(el cliente puede reintentar)};
 
-% Flechas: verificación
-\draw[flecha] (t1) -- (t2);
-\draw[flecha] (t2) -- (f2);
-\draw[flecha] (f2.east) -- node[lab, above] {No} (ok.west);
-\draw[flecha] (f2.south) -- node[lab, pos=0.4] {Sí} (ty.north);
-\draw[flecha] (ty.west) -| node[lab, pos=0.2, above] {Carga} (c1.north);
-\draw[flecha] (ty.east) -| node[lab, pos=0.2, above] {Descarga} (d1.north);
+% --- Descarga ---
+\node[proc] (g1) at ($(ty)+(4.6,-3.4)$) {Decrementar el contador de descargas del archivo};
+\node[dec,  below=0.9cm of g1] (g2) {¿El contador llegó a 0?};
+\node[proc, below=0.9cm of g2] (g3) {Apagar el bit de descarga};
+\node[term, below=of g3]       (gf) {Fin};
 
-% Flechas: carga
-\draw[flecha] (c1) -- (c2);
-\draw[flecha] (c2.south) -- node[lab, pos=0.4] {Sí} (c3.north);
-\draw[flecha] (c3) -- (cf);
-\draw[flecha] (c2.east) -- node[lab, above] {No} (c4.west);
-\draw[flecha] (c4) -- (err);
+% --- Flechas ---
+\draw[flecha] (t1) -- (ty);
+\draw[flecha] (ty.west) -| node[lab, pos=0.2, above] {Carga} (cs.north);
+\draw[flecha] (ty.east) -| node[lab, pos=0.2, above] {Descarga} (g1.north);
 
-% Flechas: descarga
-\draw[flecha] (d1) -- (d2);
-\draw[flecha] (d2.south) -- node[lab, pos=0.4] {Sí} (d3.north);
-\draw[flecha] (d3) -- (df);
-\draw[flecha] (d2.west) -- node[lab, above] {No} ++(-0.5,0) |- (err.east);
+\draw[flecha] (cs.west) -| node[lab, pos=0.2, above] {Sí} (a1.north);
+\draw[flecha] (cs.east) -| node[lab, pos=0.2, above] {No} (b1.north);
 
-% Fin del error
-\draw[flecha] (err) -- (ef);
+\draw[flecha] (a1) -- (a2);
+\draw[flecha] (a2) -- (a3);
+\draw[flecha] (a3) -- (af);
+
+\draw[flecha] (b1) -- (b2);
+\draw[flecha] (b2) -- (b3);
+\draw[flecha] (b3) -- (b4);
+\draw[flecha] (b4.south) -| node[lab, pos=0.2, above] {Sí} (b5.north);
+\draw[flecha] (b4.south) -| node[lab, pos=0.2, above] {No} (b6.north);
+\draw[flecha] (b5.south) |- (bf.west);
+\draw[flecha] (b6.south) |- (bf.east);
+
+\draw[flecha] (g1) -- (g2);
+\draw[flecha] (g2.south) -- node[lab, pos=0.4] {Sí} (g3.north);
+\draw[flecha] (g3) -- (gf);
+\draw[flecha] (g2.east) -- node[lab, above, pos=0.3] {No} ++(1.6,0) |- (gf.east);
 
 \end{tikzpicture}%
 }
-\caption{Manejo de servidores que no completaron la transferencia sftp en transacciones de carga y descarga.}
+\caption{Confirmación de las transacciones en el middleware: \textit{commit} o \textit{rollback} de la carga y liberación de la descarga.}
 \label{fig:fallos-sftp}
 \end{figure}
 
@@ -458,8 +548,8 @@ Hablar de la arquitectura del servidor, requiere comprender la topología de la 
     mid/.style={rectangle, rounded corners=4pt, draw=black, thick,
                 fill=green!20, minimum width=3cm, minimum height=1.4cm,
                 align=center, font=\small},
-    anillo/.style={{Stealth[length=2.5mm]}-{Stealth[length=2.5mm]}, thick},
-    orq/.style={{Stealth[length=2.2mm]}-{Stealth[length=2.2mm]}, thick,
+    anillo/.style={-{Stealth[length=2.5mm]}, thick},
+    orq/.style={-{Stealth[length=2.2mm]}, thick,
                 dashed, draw=black!60}
 ]
 
@@ -471,32 +561,36 @@ Hablar de la arquitectura del servidor, requiere comprender la topología de la 
     \node[srv] (s\i) at ({90 - (\i-1)*60}:4cm) {Servidor \i};
 }
 
-% Anillo: cada servidor con su previo y su posterior
-\foreach \i [evaluate=\j using {int(mod(\i,6)+1)}] in {1,...,6} {
+% Anillo: cada servidor replica sus bloques en su servidor previo de la lista circular
+\foreach \i [evaluate=\j using {int(mod(\i+4,6)+1)}] in {1,...,6} {
     \draw[anillo] (s\i) -- (s\j);
 }
 
-% Conexión de cada servidor con el middleware
+% Conexión del middleware con cada servidor (solicitudes gRPC)
 \foreach \i in {1,...,6} {
     \draw[orq] (mid) -- (s\i);
 }
 
 \end{tikzpicture}
-\caption{Topología en anillo de los servidores de almacenamiento con el middleware como orquestador central.}
+\caption{Topología de los servidores de almacenamiento: cada servidor replica sus bloques en su servidor previo de la lista circular (flechas continuas) y el middleware orquestador se comunica con todos (flechas discontinuas).}
 \label{fig:topologia-anillo}
 \end{figure}
 
 Cada servidor cuenta con un \textbf{demonio \textit{watchdog}} que espera la modificación de archivos no temporales en su carpeta sftp. Cada vez que se completa una escritura o una eliminación de un archivo \textit{permanente}, lanza un evento que le permite actualizar su tabla de archivos y generar las réplicas en otro servidor. A diferencia de la tabla de directorios del middleware, la tabla de archivos asocia cada nombre de archivo con los chunks que almacena el servidor.
 
+Al iniciar, el servidor reconstruye su tabla de archivos recorriendo su carpeta: los bloques se nombran \texttt{<archivo>\_<n>} y los números consecutivos se fusionan en \textit{chunks}. Los temporales huérfanos se eliminan, lo que equivale a un \textit{rollback} de las transacciones interrumpidas, y los respaldos \texttt{.bak} se conservan. Las réplicas se envían por gRPC en fragmentos de 64 KiB; el receptor las escribe en un directorio temporal fuera de la carpeta observada y las publica con un renombrado como \texttt{.bak}, de modo que nunca expone copias incompletas. Cuando el middleware asigna un nuevo servidor de réplica, el servidor reencola todos sus bloques para sincronizarlo. Los bloques de réplica no se cuentan como espacio usado.
+
 \subsection{Arquitectura del DNS}
 
-El DNS mantiene un único servicio activo que le permite registrar los servidores de almacenamiento y si están activos o caídos así como el middleware activo. Con esta información puede contestar la petición de servicios conocidos hecha por el middleware y los clientes según sus necesidades.
+El DNS mantiene un único servicio gRPC activo que le permite registrar los servidores de almacenamiento y si están activos o caídos así como el middleware activo. Con esta información puede contestar la petición de servicios conocidos hecha por el middleware y los clientes según sus necesidades.
 
 La petición del middleware solicita la lista de servidores de almacenamiento registrados, mientras que, el cliente solicita la dirección del middleware activo. Para mantener actualizada la información, tanto los clientes como el middleware pueden avisar al DNS de un servicio caído a través de una llamada de eliminación de servicio activo.
 
 \subsection{Redundancia}
 
-Aunada a la replicación, el orquestador y el DNS permiten tener un sistema redundante. El monitor que se encuentra en el middleware, constantemente actualiza la lista enlazada y se asegura de avisar a los servidores réplica si el principal murió, de esta manera, los archivos de respaldo pasan a convertirse en archivos principales y otro servidor pasará a respaldarlos. Esto garantiza que en todo momento existan al menos dos nodos con la información del servidor.
+Aunada a la replicación, el orquestador y el DNS permiten tener un sistema redundante. El monitor que se encuentra en el middleware, constantemente actualiza la lista enlazada y se asegura de avisar a los servidores réplica si el principal murió, de esta manera, los archivos de respaldo pasan a convertirse en archivos principales y otro servidor pasará a respaldarlos. Esto garantiza que en todo momento existan al menos dos nodos con la información del servidor. Este procedimiento mezcla dos técnicas, el \textbf{primario-respaldo} y la \textbf{replicación síncrona} con el objetivo de tener un protocolo sencillo de entender y depurar, así como constantemente actualizado. Aumentando de esta manera la durabilidad y la tolerancia a fallos. Sin embargo, esta combinación provoca cierta latencia, lo que aumenta los tiempos de espera \parencite{universidad-de-columbia-britanica-2017, universidad-nacional-de-singapore-no-date}.
+
+Cuando el DNS deja de reportar un servidor como activo, el demonio del middleware pide a su réplica que convierta sus copias \texttt{.bak} en bloques principales, sustituye en la tabla de directorios la dirección del servidor caído por la de la réplica y lo elimina de la lista circular y del árbol de capacidad. El renombrado genera un evento en el \textit{watchdog} de la réplica, así que los bloques recuperados se replican hacia su propio servidor previo.
 
 \section{Implementación}
 
@@ -539,12 +633,26 @@ El servidor necesita una configuración previa para funcionar, esta incluye la c
 
 \subsection{Configuración del cliente}
 
-\section{Alcance y limitaciones} 
+\section{Alcance y limitaciones}
+
+\subsection{Alcance}
+
+El sistema implementa un almacenamiento distribuido de archivos dividido en bloques, con un middleware orquestador que asigna espacio con \textit{worst fit} y controla el acceso concurrente, servidores de almacenamiento que replican sus bloques en un servidor previo, y un DNS que mantiene el registro de los servicios. Incluye carga, modificación, descarga y eliminación de archivos con confirmación de transacciones, y la recuperación de los archivos de un servidor caído a partir de su réplica.
+
+\subsection{Limitaciones}
+
+\begin{itemize}
+  \item Las réplicas no se cuentan como espacio usado, por lo que un servidor puede almacenar hasta el doble de su tamaño configurado.
+  \item La capacidad registrada en el árbol de bloques puede diferir de la real, pues solo se corrige tras un \textit{rollback} o una eliminación.
+  \item El middleware mantiene un candado global sobre la tabla de directorios durante llamadas gRPC (por ejemplo, en la confirmación y la eliminación), lo que limita la concurrencia.
+  \item Los servidores almacenan los bloques con el nombre del archivo sin extensión, por lo que dos archivos que solo difieren en la extensión colisionan.
+  \item El servicio de autenticación es una implementación mínima que acepta toda solicitud, y los canales gRPC no usan TLS.
+\end{itemize}
 
 \section{Conclusiones}
 
 \section{Referencias}
 
-%\printbibliography
+\printbibliography
 
 \end{document}

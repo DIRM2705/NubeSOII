@@ -36,9 +36,17 @@ message FileInfoResponse
     int32 remain_blocks = 2;
 }
 
+message DeleteRequest
+{
+    string filename = 1;
+    repeated int32 blocks = 2;
+}
+
 message BlocksDeletionResponse
 {
     int32 remain_blocks = 1;
+    int32 previous_free_blocks = 2;
+    int32 total_blocks = 3;
 }
 
 message ReplicaRequest
@@ -65,15 +73,27 @@ message ReviveFilesResponse
     repeated string files = 1;
 }
 
+message ServerFileEntry
+{
+    string filename = 1;
+    repeated ChunkMsg chunk_list = 2;
+}
+
+message ServerFilesResponse
+{
+    repeated ServerFileEntry files = 1;
+}
+
 service NotifyMainServ
 {
     rpc notify(Notification) returns (InfoResponse);
     rpc get_file_info(FileRequest) returns (FileInfoResponse);
-    rpc delete_file(FileRequest) returns (BlocksDeletionResponse);
+    rpc delete_file(DeleteRequest) returns (BlocksDeletionResponse);
     rpc commit_file(FileRequest) returns (OverwritingResponse);
     rpc rollback_file(FileRequest) returns (OverwritingResponse);
     rpc update_replica(ReplicaRequest) returns (google.protobuf.Empty);
     rpc revive(google.protobuf.Empty) returns (ReviveFilesResponse);
     rpc heartbeat(google.protobuf.Empty) returns (InfoResponse);
     rpc replicate(stream ReplicationRequest) returns (ReplicationResponse);
+    rpc list_files(google.protobuf.Empty) returns (ServerFilesResponse);
 }

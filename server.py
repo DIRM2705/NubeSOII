@@ -1,7 +1,7 @@
 from protos.dns.dns_pb2_grpc import DomainNameServiceStub
 from protos.dns.dns_pb2 import ServerRequest
 from protos.server.server_pb2_grpc import NotifyMainServServicer, add_NotifyMainServServicer_to_server, NotifyMainServStub
-from protos.server.server_pb2 import InfoResponse, FileInfoResponse, BlocksDeletionResponse, ChunkMsg, OverwritingResponse, ReviveFilesResponse, ReplicationRequest, ReplicationResponse
+from protos.server.server_pb2 import InfoResponse, FileInfoResponse, BlocksDeletionResponse, ChunkMsg, OverwritingResponse, ReviveFilesResponse, ReplicationRequest, ReplicationResponse, ServerFileEntry, ServerFilesResponse
 from concurrent import futures
 import grpc
 import os
@@ -232,6 +232,22 @@ class Notifier(NotifyMainServServicer):
  
         return InfoResponse(used_blocks = used_blocks, free_blocks = total_blocks - used_blocks)
  
+    def list_files(self, request, context):
+        """Devuelve todos los archivos (bloques reales) que tiene este servidor.
+
+        El middleware lo usa para reconstruir su tabla de archivos.
+        Los respaldos (.bak) no están en file_table, así que no se reportan.
+        """
+        with file_table_lock:
+            files = [
+                ServerFileEntry(
+                    filename = name,
+                    chunk_list = [ChunkMsg(min_block = c.min, max_block = c.max) for c in chunks]
+                )
+                for name, chunks in file_table.items() if chunks
+            ]
+        return ServerFilesResponse(files = files)
+
     def heartbeat(self, request, context):
         return InfoResponse(used_blocks = used_blocks, free_blocks = total_blocks - used_blocks)
  
@@ -290,8 +306,8 @@ class Notifier(NotifyMainServServicer):
             return OverwritingResponse(written_blocks = written_blocks, real_free_blocks = total_blocks - used_blocks)
  
     def delete_file(self, request, context):
-        path = config['Filesystem']['blocks_path']
-        blocks = sorted(request.blocks, reverse=True) #Ordena de mayor a menor
+        path = Path(config['Filesystem']['blocks_path'])
+        blocks = sorted(set(request.blocks), reverse=True) #Ordena de mayor a menor
  
         print(f"Eliminando {blocks}")
  
@@ -303,7 +319,7 @@ class Notifier(NotifyMainServServicer):
                 if not any(c.min <= block <= c.max for c in chunks): #El bloque a eliminar no está en este servidor
                     continue
  
-                Path(f"{path}{request.filename}_{block}").unlink(missing_ok=True)
+                (path / f"{request.filename}_{block}").unlink(missing_ok=True)
                 delete_from(block, chunks)
  
             if not chunks:

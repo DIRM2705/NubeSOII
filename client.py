@@ -11,6 +11,7 @@ from io import BytesIO
 from dotenv import load_dotenv
 import os
 from shared import UploadCodes, DownloadCodes
+from google.protobuf.empty_pb2 import Empty
 import socket
 from concurrent.futures import ThreadPoolExecutor, wait
 import configparser
@@ -308,14 +309,38 @@ def download(archivo : Path, target_dir : str = "."):
                 return
 def delete(archivo : Path):
     try:
-        fs_stub.eliminar_archivo(FilenameRequest(nombre_archivo = archivo.with_suffix("").name), timeout = TIMEOUT)
+        # El middleware guarda el nombre con extensión
+        fs_stub.eliminar_archivo(FilenameRequest(nombre_archivo = archivo.name), timeout = TIMEOUT)
+        print("Archivo eliminado")
+    except grpc.RpcError as e:
+        match e.code():
+            case grpc.StatusCode.DEADLINE_EXCEEDED:
+                print("Middleware no responde, solicitando nuevo host")
+                update_host()
+            case grpc.StatusCode.NOT_FOUND:
+                print("El archivo no existe")
+            case grpc.StatusCode.FAILED_PRECONDITION:
+                print("No se puede eliminar: el archivo se está usando")
+            case grpc.StatusCode.ABORTED:
+                print(f"No se pudo completar la eliminación: {e.details()}")
+            case _:
+                print(f"Error grpc: {e}")
+
+def list_files():
+    try:
+        resp = fs_stub.listar_archivos(Empty(), timeout = TIMEOUT)
     except grpc.RpcError as e:
         if e.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
             print("Middleware no responde, solicitando nuevo host")
             update_host()
         else:
             print(f"Error grpc: {e}")
-            
+        return []
+
+    for f in resp.archivos:
+        print(f"{f.nombre_archivo} - {f.bloques} bloques{' (en uso)' if f.en_uso else ''}")
+    return list(resp.archivos)
+
 if __name__ == "__main__":
     update_host()
     authenticate()

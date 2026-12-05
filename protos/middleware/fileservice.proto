@@ -39,6 +39,18 @@ message ConfirmRequest
     repeated string srv_addr = 3;
 }
 
+message ArchivoInfo
+{
+    string nombre_archivo = 1;
+    int32 bloques = 2;
+    bool en_uso = 3;
+}
+
+message ListaArchivosResponse
+{
+    repeated ArchivoInfo archivos = 1;
+}
+
 service FileService
 {
     rpc subir_archivo(UploadRequest) returns (UploadResponse);
@@ -46,9 +58,10 @@ service FileService
     rpc descargar_archivo(FilenameRequest) returns (DownloadResponse);
 
     rpc eliminar_archivo(FilenameRequest) returns (google.protobuf.Empty);
+
+    rpc listar_archivos(google.protobuf.Empty) returns (ListaArchivosResponse);
     
     rpc confirm_upload(ConfirmRequest) returns (google.protobuf.Empty);
 
     rpc confirm_download(ConfirmRequest) returns (google.protobuf.Empty);
 }
-

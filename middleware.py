@@ -6,6 +6,8 @@ from protos.middleware.fileservice_pb2 import (
     UploadResponse,
     DownloadResponse,
     NodeData,
+    ArchivoInfo,
+    ListaArchivosResponse,
 )
 from protos.middleware.authservice_pb2_grpc import (
     AuthenticationServiceServicer,
@@ -15,7 +17,12 @@ from protos.middleware.authservice_pb2 import AuthenticationResponse
 from protos.dns.dns_pb2 import ServerRequest, KnownServicesRequest
 from protos.dns.dns_pb2_grpc import DomainNameServiceStub
 from protos.server.server_pb2_grpc import NotifyMainServStub
-from protos.server.server_pb2 import Notification, FileRequest, ReplicaRequest
+from protos.server.server_pb2 import (
+    Notification,
+    FileRequest,
+    ReplicaRequest,
+    DeleteRequest,
+)
 from math import ceil
 from concurrent import futures
 import grpc
@@ -63,6 +70,31 @@ def CLEAR_DOWNLOAD(ctrl_bit: int) -> int:
 # {filename: [total_blocks_file, ctrl_bit, download_counter, set(server_addresses)]}
 File_table = {}
 file_table_lock = Lock()
+
+def _root_name(filename: str) -> str:
+    """Nombre sin extensión: así se guardan los bloques en los servidores."""
+    return filename.rsplit(".", 1)[0]
+
+
+def _resolve_key(filename: str):
+    """
+    Devuelve la llave de File_table que corresponde al nombre del cliente.
+
+    Las entradas reconstruidas desde los servidores no conservan la extensión
+    (los bloques se guardan como "<nombre>_<n>"). La primera vez que el cliente
+    se refiere a una de ellas con su nombre completo, la entrada se renombra.
+    Debe llamarse con file_table_lock adquirido.
+    """
+    if filename in File_table:
+        return filename
+
+    root = _root_name(filename)
+    if root != filename and root in File_table:
+        File_table[filename] = File_table.pop(root)
+        return filename
+
+    return None
+
 
 known_servs = None
 replica_cl = CircularList()
@@ -155,6 +187,7 @@ class FileService(FileServiceServicer):
         needed_blocks = ceil(file_size / BLOCK_SIZE)
 
         with file_table_lock:
+            _resolve_key(request.nombre_archivo)
             file_status = File_table.get(
                 request.nombre_archivo,
                 [0, 0, 0, set()],
@@ -249,6 +282,7 @@ class FileService(FileServiceServicer):
 
     def confirm_upload(self, request, context):
         with file_table_lock:
+            _resolve_key(request.filename)
             if request.filename not in File_table:
                 return Empty()
 
@@ -307,6 +341,7 @@ class FileService(FileServiceServicer):
 
     def confirm_download(self, request, context):
         with file_table_lock:
+            _resolve_key(request.filename)
             if request.filename not in File_table:
                 return Empty()
 
@@ -428,6 +463,7 @@ class FileService(FileServiceServicer):
 
     def descargar_archivo(self, request, context):
         with file_table_lock:
+            _resolve_key(request.nombre_archivo)
             if request.nombre_archivo not in File_table:
                 return DownloadResponse(
                     ack=DownloadCodes._ABSENT_FILE.value,
@@ -491,32 +527,106 @@ class FileService(FileServiceServicer):
 
     def eliminar_archivo(self, request, context):
         with file_table_lock:
-            file_data = File_table.get(request.nombre_archivo)
+            if _resolve_key(request.nombre_archivo) is None:
+                context.abort(
+                    grpc.StatusCode.NOT_FOUND,
+                    "El archivo no existe",
+                )
 
-            if file_data is None:
-                return Empty()
+            file_data = File_table[request.nombre_archivo]
 
+            # No se borra un archivo que se está subiendo o descargando.
+            if DIRTY_FILE(file_data[1]) or DOWNLOADING(file_data[1]):
+                context.abort(
+                    grpc.StatusCode.FAILED_PRECONDITION,
+                    "El archivo está en uso",
+                )
+
+            # Los servidores guardan los bloques sin la extensión.
+            root_filename = _root_name(request.nombre_archivo)
             srv_addrs = file_data[-1]
-            responses = known_servs.multicast(
+
+            # Se consultan los bloques que realmente existen en los
+            # servidores; todos reciben la misma lista y omiten los que no
+            # tienen.
+            chunks, remain_blocks = self.get_file_chunks(
                 srv_addrs,
-                "delete_file",
-                FileRequest(filename=request.nombre_archivo),
+                root_filename,
             )
 
-            for srv_addr, node_data in responses:
-                try:
-                    tree_block.remove(srv_addr)
-                except ValueError:
-                    pass
-
-                tree_block.insert(
-                    node_data.remain_blocks,
-                    srv_addr,
+            silent_servers = set(srv_addrs) - set(remain_blocks)
+            if silent_servers:
+                context.abort(
+                    grpc.StatusCode.ABORTED,
+                    f"Servidores sin respuesta: {sorted(silent_servers)}. "
+                    "Intente de nuevo más tarde",
                 )
+
+            blocks = sorted(
+                {
+                    block
+                    for chunk in chunks
+                    for block in range(chunk.min, chunk.max + 1)
+                }
+            )
+
+            if blocks:
+                try:
+                    responses = known_servs.multicast(
+                        srv_addrs,
+                        "delete_file",
+                        DeleteRequest(filename=root_filename, blocks=blocks),
+                    )
+                except grpc.RpcError as error:
+                    context.abort(
+                        grpc.StatusCode.ABORTED,
+                        f"Falló la eliminación en los servidores: {error}",
+                    )
+
+                responded = set()
+
+                for srv_addr, node_data in responses:
+                    responded.add(srv_addr)
+
+                    try:
+                        tree_block.remove(srv_addr)
+                    except ValueError:
+                        pass
+
+                    tree_block.insert(
+                        node_data.remain_blocks,
+                        srv_addr,
+                    )
+
+                # Si algún servidor no confirmó, la entrada se conserva para
+                # poder reintentar (los bloques ya borrados se omiten).
+                pending = set(srv_addrs) - responded
+                if pending:
+                    context.abort(
+                        grpc.StatusCode.ABORTED,
+                        f"Eliminación incompleta, pendientes: {sorted(pending)}",
+                    )
 
             del File_table[request.nombre_archivo]
 
         return Empty()
+
+    def listar_archivos(self, request, context):
+        """Envía al cliente los archivos confirmados de la tabla de archivos."""
+        with file_table_lock:
+            archivos = [
+                ArchivoInfo(
+                    nombre_archivo=name,
+                    bloques=file_status[0],
+                    en_uso=DIRTY_FILE(file_status[1])
+                    or DOWNLOADING(file_status[1]),
+                )
+                for name, file_status in File_table.items()
+                # bloques == 0: primera subida todavía sin confirmar.
+                if file_status[0] > 0
+            ]
+
+        return ListaArchivosResponse(archivos=archivos)
 
 
 class AuthService(AuthenticationServiceServicer):
@@ -730,6 +840,64 @@ class StorageDaemon(Thread):
         self._channel.close()
 
 
+def rebuild_file_table() -> int:
+    """
+    Reconstruye File_table consultando a los servidores (rpc list_files).
+
+    Cada servidor reporta los rangos de bloques reales que guarda (sin
+    respaldos .bak). Se unen los rangos de todos los servidores por archivo;
+    el total de bloques es la cantidad de bloques distintos y las direcciones
+    son los servidores que tienen al menos un bloque.
+
+    Los servidores no guardan la extensión, por lo que las entradas quedan con
+    el nombre sin extensión hasta que el cliente las referencia (ver
+    _resolve_key). No sobrescribe archivos que ya estén en la tabla.
+    Devuelve cuántos archivos se agregaron.
+    """
+    try:
+        responses = known_servs.broadcast("list_files", Empty())
+    except grpc.RpcError as error:
+        print(f"No se pudo reconstruir la tabla de archivos: {error}")
+        return 0
+
+    # {nombre_raiz: (set(bloques), set(servidores))}
+    recovered = {}
+
+    for srv_addr, srv_files in responses:
+        for file_info in srv_files.files:
+            blocks, servers = recovered.setdefault(
+                file_info.filename,
+                (set(), set()),
+            )
+            servers.add(srv_addr)
+
+            for chunk in file_info.chunk_list:
+                blocks.update(range(chunk.min_block, chunk.max_block + 1))
+
+    added = 0
+
+    with file_table_lock:
+        known_roots = {_root_name(name) for name in File_table}
+
+        for root_filename, (blocks, servers) in recovered.items():
+            if not blocks or root_filename in known_roots:
+                continue
+
+            if len(blocks) != max(blocks) + 1:
+                print(
+                    f"Aviso: el archivo {root_filename} está incompleto "
+                    "(faltan bloques); se registra de todas formas para "
+                    "poder eliminarlo"
+                )
+
+            # [total_bloques, ctrl_bit, contador_descargas, servidores]
+            File_table[root_filename] = [len(blocks), 0, 0, servers]
+            added += 1
+
+    print(f"Tabla de archivos reconstruida: {added} archivos")
+    return added
+
+
 def notifyArrival(local_ip: str):
     global total_free_blocks
 
@@ -779,6 +947,7 @@ def serve():
     daemon.start()
 
     notifyArrival(ip_local)
+    rebuild_file_table()
 
     fs_server = grpc.server(
         futures.ThreadPoolExecutor(

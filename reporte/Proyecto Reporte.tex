@@ -12,6 +12,7 @@
 \usepackage[table]{xcolor}
 \usepackage[hyphens]{url}
 \usepackage{listings}
+\usepackage{amssymb}
 
 
 \usepackage[backend={biber}, style=apa]{biblatex}
@@ -27,7 +28,7 @@
 % Centrar verticalmente las columnas
 \renewcommand{\tabularxcolumn}[1]{m{#1}}
 
-\usetikzlibrary{arrows.meta, positioning, shadows, calc, shapes.geometric}
+\usetikzlibrary{arrows.meta, positioning, shadows, calc, fit, shapes.geometric}
 
 \lstdefinelanguage{INI}{
   morecomment=[l]{;},
@@ -592,6 +593,163 @@ Aunada a la replicación, el orquestador y el DNS permiten tener un sistema redu
 Cuando el DNS deja de reportar un servidor como activo, el demonio del middleware pide a su réplica que convierta sus copias \texttt{.bak} en bloques principales, sustituye en la tabla de directorios la dirección del servidor caído por la de la réplica y lo elimina de la lista circular y del árbol de capacidad. El renombrado genera un evento en el \textit{watchdog} de la réplica, así que los bloques recuperados se replican hacia su propio servidor previo.
 
 \section{Implementación}
+
+El DNS implementa tres servicios principales usando gRPC como se muestra en la figura \textbf{Fig. \ref{fig:dns-servicios}}. Estos servicios permiten registrar los servidores de almacenamiento y el middleware para poder modificar la red en tiempo real, permitir el escalamiento y la recuperación en caso de fallos inesperados.
+
+Al mismo tiempo, este módulo funciona como una interfaz que lleva control de los servidores activos y los reportados por inactividad (\textbf{Fig. \ref{fig:server_dictionary}}). Esto hace posible que se pueda redirigir el tráfico con apoyo de los mecanismos del orquestador.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{0.5\textheight}{!}{
+\begin{tikzpicture}[
+    font=\small,
+    ent/.style={draw, rounded corners, thick, minimum width=2.4cm, minimum height=0.9cm,
+                align=center, fill=gray!10},
+    srv/.style={draw, rounded corners, thick, minimum width=2.4cm, minimum height=0.9cm,
+                align=center, fill=blue!8},
+    cli/.style={draw, rounded corners, thick, minimum width=2.4cm, minimum height=0.9cm,
+                align=center, fill=green!8},
+    svc/.style={draw, rounded corners, thick, minimum width=4.6cm, minimum height=1.0cm,
+                align=center, fill=orange!12},
+    grp/.style={draw, dashed, rounded corners, inner sep=3mm},
+    req/.style={-{Stealth[length=2.2mm]}, dashed, thick},
+    res/.style={-{Stealth[length=2.2mm]}, thick},
+    lbl/.style={font=\scriptsize, midway, fill=white, inner sep=1pt}
+]
+
+% ---------- Servicios del DNS ----------
+\node[svc] (kh)  at (0, 1.6) {\textbf{Known hosts}\\[-1pt]\scriptsize devuelve IPs};
+\node[svc] (reg) at (0, 0)   {\textbf{Register}\\[-1pt]\scriptsize registra en cach\'e y marca activo};
+\node[svc] (del) at (0,-1.6) {\textbf{Delete srv}\\[-1pt]\scriptsize marca servidor como inactivo};
+
+\node[draw, thick, rounded corners, inner sep=6mm, fit=(kh)(reg)(del),
+      label={[font=\bfseries\large]south:DNS}] (dns) {};
+
+% ---------- Clientes (arriba) ----------
+\node[cli] (c1) at (-1.6, 5.6) {Cliente 1};
+\node[cli] (c2) at ( 1.6, 5.6) {Cliente 2};
+\node[grp, fit=(c1)(c2), label={[font=\scriptsize]above:Clientes}] (clis) {};
+
+% ---------- Orquestador (izquierda) ----------
+\node[ent, minimum height=3.6cm] (orq) at (-8.6, 0.8) {Orquestador};
+
+% ---------- Servidores de almacenamiento (derecha) ----------
+\node[srv] (s1) at (8.6, 1.6)  {Servidor 1};
+\node[srv] (s2) at (8.6, 0)    {Servidor 2};
+\node[srv] (s3) at (8.6,-1.6)  {Servidor 3};
+\node[grp, fit=(s1)(s2)(s3),
+      label={[font=\scriptsize, align=center]above:Servidores de\\almacenamiento}] (srvs) {};
+
+% ---------- Known hosts: clientes <-> DNS ----------
+\coordinate (kn1) at ($(kh.north)+(-0.9,0)$);
+\coordinate (kn2) at ($(kh.north)+( 0.9,0)$);
+\draw[req] (kn1 |- clis.south) -- (kn1)
+      node[lbl, left=1mm, pos=0.45] {solicita IP};
+\draw[res] (kn2) -- (kn2 |- clis.south)
+      node[lbl, right=1mm, pos=0.45] {IP del orquestador};
+
+% ---------- Known hosts: orquestador <-> DNS ----------
+\coordinate (ko1) at ($(kh.west)+(0, 0.25)$);
+\coordinate (ko2) at ($(kh.west)+(0,-0.25)$);
+\draw[req] (ko1 -| orq.east) -- (ko1)
+      node[lbl, above=0.5mm] {solicita IPs};
+\draw[res] (ko2) -- (ko2 -| orq.east)
+      node[lbl, below=0.5mm] {IPs de los servidores};
+
+% ---------- Known hosts: servidores <-> DNS ----------
+\coordinate (ks1) at ($(kh.east)+(0, 0.25)$);
+\coordinate (ks2) at ($(kh.east)+(0,-0.25)$);
+\draw[req] (ks1 -| srvs.west) -- (ks1)
+      node[lbl, above=0.5mm] {solicita IP};
+\draw[res] (ks2) -- (ks2 -| srvs.west)
+      node[lbl, below=0.5mm] {IP del orquestador};
+
+% ---------- Register ----------
+\draw[req] (reg.west -| orq.east) -- (reg.west)
+      node[lbl] {register (orquestador)};
+\draw[req] (reg.east -| srvs.west) -- (reg.east)
+      node[lbl] {register (servidor $\rightarrow$ activo)};
+
+% ---------- Delete srv ----------
+\draw[req] (del.east -| srvs.west) -- (del.east)
+      node[lbl] {delete srv ($\rightarrow$ inactivo)};
+
+% ---------- Leyenda ----------
+\draw[req] (-3.2,-4.4) -- (-2.0,-4.4);
+\node[anchor=west, font=\scriptsize] at (-1.9,-4.4) {solicitud};
+\draw[res] (0.6,-4.4) -- (1.8,-4.4);
+\node[anchor=west, font=\scriptsize] at (1.9,-4.4) {respuesta};
+
+\end{tikzpicture}
+}
+\caption{Servicios principales del DNS: \textit{Known hosts}, \textit{Register} y \textit{Delete srv}.}
+\label{fig:dns-servicios}
+\end{figure}
+
+\begin{figure}[ht]
+\centering
+
+\begin{tikzpicture}[
+    font=\sffamily,
+    server/.style={
+        draw=gray!60,
+        rounded corners=5pt,
+        minimum width=8.5cm,
+        minimum height=0.85cm,
+        fill=gray!5
+    }
+]
+
+% Titulo
+\node[font=\large\bfseries] at (0,2.5)
+    {Diccionario de servidores de almacenamiento};
+
+\node[font=\ttfamily\small, color=gray] at (0,2.05)
+    {};
+
+% Encabezados
+\node[font=\bfseries] at (-2.2,1.35) {Address};
+\node[font=\bfseries] at (2.1,1.35) {Alive};
+
+% Servidor 1
+\node[server] at (0,0.75) {};
+\node[font=\ttfamily] at (-2.2,0.75)
+    {192.168.1.10:8000};
+\node[circle, fill=green!15, draw=green!60,
+      minimum size=0.55cm] at (1.2,0.75) {};
+\node[font=\large\bfseries, color=green!60!black]
+    at (1.2,0.75) {$\checkmark$};
+
+% Servidor 2
+\node[server] at (0,-0.35) {};
+\node[font=\ttfamily] at (-2.2,-0.35)
+    {10.0.0.25:5000};
+\node[circle, fill=red!10, draw=red!60,
+      minimum size=0.55cm] at (1.2,-0.35) {};
+\node[font=\large\bfseries, color=red!70!black]
+    at (1.2,-0.35) {$\times$};
+
+% Servidor 3
+\node[server] at (0,-1.45) {};
+\node[font=\ttfamily] at (-2.2,-1.45)
+    {172.16.0.8:443};
+\node[circle, fill=green!15, draw=green!60,
+      minimum size=0.55cm] at (1.2,-1.45) {};
+\node[font=\large\bfseries, color=green!60!black]
+    at (1.2,-1.45) {$\checkmark$};
+
+% Leyenda
+\node[font=\small, color=green!50!black]
+    at (-1.2,-2.35) {$\checkmark$ Servidor activo};
+\node[font=\small, color=red!70!black]
+    at (1.7,-2.35) {$\times$ Servidor inactivo};
+
+\end{tikzpicture}
+
+\caption{Almacenamiento del estado de los servidores.}
+\label{fig:server_dictionary}
+
+\end{figure}
 
 \subsection{Archivos de configuración}
 

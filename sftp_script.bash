@@ -5,10 +5,18 @@ PASSWORD='hardpassword1234*'
 ARCHIVO="/etc/ssh/sshd_config"
 DIRECTORIO="/srv/sftp/$USUARIO"
 CLAVES="/etc/ssh/authorized_keys"
+GRUPO_DATOS="nube"                 # Grupo compartido entre el usuario SFTP y server.py
+SERVIDOR="${1:-$SUDO_USER}"        # Usuario que ejecuta server.py
 
 # Comprobar que se ejecute como root
 if [ "$(id -u)" -ne 0 ]; then
     echo "Error: Ejecute el script con sudo."
+    exit 1
+fi
+
+# Comprobar el usuario del servidor
+if [ -z "$SERVIDOR" ] || ! id "$SERVIDOR" &>/dev/null; then
+    echo "Error: Indique el usuario que ejecuta server.py: sudo $0 <usuario>"
     exit 1
 fi
 
@@ -42,6 +50,11 @@ echo "$USUARIO:$PASSWORD" | chpasswd
 # Agregar usuario al grupo SFTP
 usermod -aG "$GRUPO" "$USUARIO"
 
+# Crear el grupo de datos y agregar ambos usuarios
+groupadd -f "$GRUPO_DATOS"
+usermod -aG "$GRUPO_DATOS" "$USUARIO"
+usermod -aG "$GRUPO_DATOS" "$SERVIDOR"
+
 # Crear directorio Chroot para el usuario
 if [ -d "$DIRECTORIO" ]; then
     echo "El directorio '$DIRECTORIO' ya existe."
@@ -56,8 +69,9 @@ chmod 755 "$DIRECTORIO"
 
 # Crear directorio para almacenar archivos
 mkdir -p "$DIRECTORIO/upload"
-chown "$USUARIO:$GRUPO" "$DIRECTORIO/upload"
-chmod 755 "$DIRECTORIO/upload"
+chown -R "$USUARIO:$GRUPO_DATOS" "$DIRECTORIO/upload"
+chmod -R g+rw "$DIRECTORIO/upload"
+chmod 2770 "$DIRECTORIO/upload"    # El 2 hace que los archivos nuevos hereden el grupo
 
 echo "Directorio Chroot configurado correctamente."
 
@@ -78,19 +92,22 @@ chmod 644 "$CLAVES/$USUARIO"
 
 echo "Ubicación de claves: $CLAVES/$USUARIO"
 
+# Respaldar la configuración antes de modificarla
+cp "$ARCHIVO" "$ARCHIVO.bak"
+
 # Configurar SSH para SFTP
 if grep -q "^Match Group $GRUPO$" "$ARCHIVO"; then
     echo "La configuración SFTP ya existe."
+    # Agregar la máscara de permisos si el bloque aún no la tiene
+    sed -i "/^Match Group $GRUPO$/,/^Match /s/^\([[:space:]]*ForceCommand internal-sftp\)[[:space:]]*$/\1 -u 0007/" "$ARCHIVO"
 else
-    cp "$ARCHIVO" "$ARCHIVO.bak"
-
     cat <<EOF >> "$ARCHIVO"
 
 Match Group $GRUPO
     ChrootDirectory /srv/sftp/%u
     X11Forwarding no
     AllowTcpForwarding no
-    ForceCommand internal-sftp
+    ForceCommand internal-sftp -u 0007
     PubkeyAuthentication yes
     AuthorizedKeysFile /etc/ssh/authorized_keys/%u
     PasswordAuthentication no
@@ -106,5 +123,14 @@ if sshd -t; then
 else
     echo "Error: La configuración SSH contiene errores."
     cp "$ARCHIVO.bak" "$ARCHIVO"
+    exit 1
+fi
+
+# Verificar que el usuario del servidor pueda escribir
+if sudo -u "$SERVIDOR" sh -c "touch '$DIRECTORIO/upload/x.temp' && rm '$DIRECTORIO/upload/x.temp'"; then
+    echo "OK: '$SERVIDOR' puede escribir en $DIRECTORIO/upload"
+    echo "Cierre la sesión de '$SERVIDOR' y vuelva a entrar antes de ejecutar server.py"
+else
+    echo "Error: '$SERVIDOR' no puede escribir en $DIRECTORIO/upload"
     exit 1
 fi

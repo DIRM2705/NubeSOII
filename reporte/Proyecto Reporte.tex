@@ -1,7 +1,6 @@
 \documentclass[11pt]{article}
 
 % Preámbulo - Instrucciones de formato
-%\usepackage[spanish, es-tabla, es-nodecimaldot]{babel}
 \usepackage[spanish, es-tabla, es-nodecimaldot, es-noshorthands]{babel}
 \usepackage[utf8]{inputenc}
 \usepackage[T1]{fontenc}
@@ -41,7 +40,7 @@
 }   
 
 \begin{document}
-%\includepdf[pages=-]{Portada_SOII.pdf}
+\includepdf[pages=-]{Portada_SOII.pdf}
 
 \section{Introducción}
 
@@ -650,6 +649,14 @@ El sistema implementa un almacenamiento distribuido de archivos dividido en bloq
 \end{itemize}
 
 \section{Conclusiones}
+
+El desarrollo de este proyecto permitió abordar el diseño de un sistema de almacenamiento distribuido desde una perspectiva integral, considerando no solamente la necesidad de guardar archivos en diferentes computadoras, sino también los mecanismos necesarios para administrar, localizar, transferir y mantener organizada la información. A través de este proyecto se identificó la importancia de distribuir las responsabilidades entre distintos componentes, de manera que cada uno desempeñe una función específica y contribuya al funcionamiento general del sistema. 
+
+También fue posible comprender la importancia de separar las tareas de coordinación de las tareas de transferencia de información. La utilización de gRPC para la comunicación entre los componentes y de SFTP para el intercambio directo de archivos permite establecer una organización en la que el middleware administra las operaciones, mientras que los clientes se comunican directamente con los servidores responsables de almacenar los bloques. Esta separación reduce la necesidad de utilizar al coordinador como intermediario para transportar el contenido de los archivos y permite aprovechar la concurrencia mediante grupos de trabajadores que realizan transferencias en paralelo.
+
+Desde el punto de vista de la escalabilidad, la arquitectura propuesta ofrece la posibilidad de incrementar la capacidad de almacenamiento mediante la incorporación de nuevos servidores. No obstante, también se reconoce que el aumento de nodos implica nuevos desafíos relacionados con la sincronización de metadatos, el tráfico de red, la replicación de información y la disponibilidad de los servicios de coordinación.
+
+En conclusión, el valor de este proyecto no se limita a distribuir archivos entre diferentes servidores, sino que reside en la integración de mecanismos que permiten que dichos servidores trabajen de manera coordinada.
 
 \section{Referencias}
 

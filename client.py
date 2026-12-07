@@ -128,26 +128,23 @@ class SFTPTransactionDaemon:
             print(f"Ocurrió un error {e}")
             raise
         
-        print(blocks, initial_idx, base_filename)
-        
-        for idx, block in enumerate(blocks, start=initial_idx):
-            filename = base_filename + f"_{idx}"
-            print(filename)
-            try:
-                match self._transaction:
-                    case self._UPLOAD_TRANSACTION:
-                        self._sftp.putfo(block, filename + ".temp")
-                    case self._DOWNLOAD_TRANSACTION:
-                        self._sftp.getfo(filename, block)
-            except ConnectionRefusedError:
-                print("Error de conexión")
-                self.free_resources()
-                return #Obtenemos luego un nuevo servidor
-            except (socket.timeout, paramiko.SSHException, OSError, TimeoutError) as e:
-                print(f"Error: {e}, reintentando")
-                self.retry(block, filename)
-        
-        self.free_resources()
+        try:
+            for idx, block in enumerate(blocks, start=initial_idx):
+                filename = base_filename + f"_{idx}"
+                try:
+                    match self._transaction:
+                        case self._UPLOAD_TRANSACTION:
+                            self._sftp.putfo(block, filename + ".temp")
+                        case self._DOWNLOAD_TRANSACTION:
+                            self._sftp.getfo(filename, block)
+                except ConnectionRefusedError:
+                    print("Error de conexión")
+                    raise #Se reporta la falla para que la transacción no se dé por exitosa
+                except (socket.timeout, paramiko.SSHException, OSError, TimeoutError) as e:
+                    print(f"Error: {e}, reintentando")
+                    self.retry(block, filename)
+        finally:
+            self.free_resources()
 
     def _open_sftp_channel(self):
         self._transport = None
@@ -184,19 +181,21 @@ class SFTPTransactionDaemon:
                 #Intenta de nuevo, si logra completar la transacción sin excepciones, sale del bucle
                 match self._transaction:
                     case self._UPLOAD_TRANSACTION:
-                        self._sftp.putfo(block, filename)
+                        block.seek(0) #El intento fallido pudo dejar el cursor a la mitad
+                        self._sftp.putfo(block, filename + ".temp")
                     case self._DOWNLOAD_TRANSACTION:
-                        self._sftp.getfo(filename, BytesIO())
+                        block.seek(0)
+                        block.truncate() #Descarta los datos parciales del intento fallido
+                        self._sftp.getfo(filename, block)
                 return
             except ConnectionRefusedError:
                 print("Conexión rechazada")
-                return #Obtenemos luego otro servidor
+                raise #Se reporta la falla
             except Exception as e:
                 print(f"Error: {e}")
                 
         #En este punto, excedió el número de reintentos. Se reporta el error de conexión para obtener un servidor más adelante
         print("Error de conexión")
-        self.free_resources()
         raise ConnectionRefusedError
         
     def free_resources(self):
@@ -255,6 +254,29 @@ def upload(archivo : Path, dest : str):
         else:
             print(f"Error gRPC: {e}")
             return
+def plan_download(chunks) -> tuple[int, list]:
+    """
+    Asigna cada bloque a un único servidor. Devuelve (total_bloques, [(srv, primero, ultimo)]).
+    El plan es None si falta algún bloque; si un bloque está en varios servidores se usa solo uno
+    (dos hilos escribiendo el mismo BytesIO corromperían el bloque).
+    """
+    owner = {}
+    for chunk in chunks:
+        for idx in range(chunk.min, chunk.max + 1):
+            owner.setdefault(idx, chunk.srv_addr)
+
+    total = max(owner, default=-1) + 1
+    if total == 0 or len(owner) != total:
+        return total, None
+
+    plan = []
+    for idx in range(total):
+        if plan and plan[-1][0] == owner[idx] and plan[-1][2] == idx - 1:
+            plan[-1][2] = idx
+        else:
+            plan.append([owner[idx], idx, idx])
+    return total, [tuple(r) for r in plan]
+
 def download(archivo : Path, target_dir : str = "."):
         try:
             resp = fs_stub.descargar_archivo(FilenameRequest(nombre_archivo = archivo.name), timeout = TIMEOUT)
@@ -270,15 +292,20 @@ def download(archivo : Path, target_dir : str = "."):
                     print("Descargando")
                 case _: 
                     print(resp.ack)
-            blocks = [BytesIO() for _ in range(len(resp.chunks))] 
+            total_blocks, plan = plan_download(resp.chunks)
+            if not plan:
+                print("La descarga de archivos falló: faltan bloques del archivo en los servidores")
+                fs_stub.confirm_download(ConfirmRequest(status=False, filename=archivo.name, srv_addr = []))
+                return
+            #Un BytesIO por cada bloque del archivo (no por cada rango/chunk)
+            blocks = [BytesIO() for _ in range(total_blocks)]
                 
             filename = f"{target_dir}/{archivo.name}"
             threads = []
-            print(len(resp.chunks))
-            for chunk in resp.chunks:
-                daemon = SFTPTransactionDaemon(SFTPTransactionDaemon._DOWNLOAD_TRANSACTION, chunk.srv_addr)
+            for srv_addr, first, last in plan:
+                daemon = SFTPTransactionDaemon(SFTPTransactionDaemon._DOWNLOAD_TRANSACTION, srv_addr)
                 threads.append(
-                    daemon_pool.submit(daemon.run, blocks[chunk.min : chunk.max + 1], chunk.min, str(archivo))
+                    daemon_pool.submit(daemon.run, blocks[first : last + 1], first, str(archivo))
                 )
                  
             done, not_done = wait(threads, return_when="FIRST_EXCEPTION")
